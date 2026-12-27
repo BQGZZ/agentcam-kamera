@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hinnka.mycamera"
+    namespace = "fam.agentcam.kamera"
     compileSdk = 36
     ndkVersion = "29.0.14206865"
 

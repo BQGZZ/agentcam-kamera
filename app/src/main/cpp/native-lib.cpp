@@ -183,7 +183,7 @@ static jobject createRawCameraCalibration(
   }
 
   jclass calibrationClass =
-      env->FindClass("com/hinnka/mycamera/raw/RawCameraCalibration");
+      env->FindClass("fam/agentcam/kamera/raw/RawCameraCalibration");
   if (!calibrationClass) return nullptr;
   jmethodID constructor = env->GetMethodID(
       calibrationClass, "<init>", "([F[FII[F[F[F[F[F)V");
@@ -249,7 +249,7 @@ static int mapDngCfaPattern(const dng_mosaic_info *mosaic) {
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_utils_YuvProcessor_processToFile(
+Java_fam_agentcam_kamera_utils_YuvProcessor_processToFile(
     JNIEnv *env, jobject /* this */, jobject yBuffer, jobject uBuffer,
     jobject vBuffer, jint width, jint height, jint yRowStride, jint uvRowStride,
     jint uvPixelStride, jint rotation, jint format, jstring outputPath) {
@@ -378,7 +378,7 @@ Java_com_hinnka_mycamera_utils_YuvProcessor_processToFile(
 }
 
 JNIEXPORT void JNICALL
-Java_com_hinnka_mycamera_utils_YuvProcessor_processToBitmap(
+Java_fam_agentcam_kamera_utils_YuvProcessor_processToBitmap(
     JNIEnv *env, jobject /* this */, jobject yBuffer, jobject uBuffer,
     jobject vBuffer, jint width, jint height, jint yRowStride, jint uvRowStride,
     jint uvPixelStride, jint rotation, jint targetWR, jint targetHR,
@@ -499,7 +499,7 @@ Java_com_hinnka_mycamera_utils_YuvProcessor_processToBitmap(
  * and DNG ColorSpec matrices). Replaces LibRaw with zero Copyleft obligations.
  */
 JNIEXPORT jobject JNICALL
-Java_com_hinnka_mycamera_raw_RawDemosaicProcessor_processDngNative(
+Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
     JNIEnv *env, jobject /* this */, jstring filePath, jfloat xr, jfloat yr,
     jfloat xg, jfloat yg, jfloat xb, jfloat yb, jfloat xw, jfloat yw,
     jboolean /* embeddedCalibrationOnly */, jint /* colorCalibrationMode */) {
@@ -763,10 +763,10 @@ Java_com_hinnka_mycamera_raw_RawDemosaicProcessor_processDngNative(
       env->SetFloatArrayRegion(noiseProfileArray, 0, 8, npVals);
     }
 
-    jclass dngDataClass = env->FindClass("com/hinnka/mycamera/raw/DngRawData");
+    jclass dngDataClass = env->FindClass("fam/agentcam/kamera/raw/DngRawData");
     jmethodID constructor = env->GetMethodID(
         dngDataClass, "<init>",
-        "(Ljava/nio/ByteBuffer;IIIIF[F[F[F[F[F[FLjava/lang/String;Ljava/lang/String;IIFF[FII[FFIJF[I[I[F[F[ILandroid/graphics/Bitmap;Lcom/hinnka/mycamera/raw/RawCameraCalibration;ZZ)V");
+        "(Ljava/nio/ByteBuffer;IIIIF[F[F[F[F[F[FLjava/lang/String;Ljava/lang/String;IIFF[FII[FFIJF[I[I[F[F[ILandroid/graphics/Bitmap;Lfam/agentcam/kamera/raw/RawCameraCalibration;ZZ)V");
 
     jobject dngData = env->NewObject(
         dngDataClass, constructor, rawDataBuffer, width, height, rowStride,
@@ -796,7 +796,7 @@ Java_com_hinnka_mycamera_raw_RawDemosaicProcessor_processDngNative(
   }
 }
 
-JNIEXPORT void JNICALL Java_com_hinnka_mycamera_raw_DngRawData_freeNativeBuffer(
+JNIEXPORT void JNICALL Java_fam_agentcam_kamera_raw_DngRawData_freeNativeBuffer(
     JNIEnv *env, jobject /* this */, jobject rawDataBuffer) {
   if (rawDataBuffer == nullptr) return;
   void *nativePtr = env->GetDirectBufferAddress(rawDataBuffer);
@@ -806,7 +806,7 @@ JNIEXPORT void JNICALL Java_com_hinnka_mycamera_raw_DngRawData_freeNativeBuffer(
 }
 
 JNIEXPORT void JNICALL
-Java_com_hinnka_mycamera_ml_AiDenoiser_readTileNative(
+Java_fam_agentcam_kamera_ml_AiDenoiser_readTileNative(
     JNIEnv *env, jobject, jobject bitmap, jint x, jint y, jint size,
     jfloatArray outArray) {
   if (size <= 0 || env->GetArrayLength(outArray) != size * size * 3) {
@@ -846,7 +846,7 @@ Java_com_hinnka_mycamera_ml_AiDenoiser_readTileNative(
 }
 
 JNIEXPORT void JNICALL
-Java_com_hinnka_mycamera_ml_AiDenoiser_writeTileNative(
+Java_fam_agentcam_kamera_ml_AiDenoiser_writeTileNative(
     JNIEnv *env, jobject, jfloatArray tileArray, jobject dstBitmap, jint x,
     jint y, jint size, jint blendLeftEnd, jint blendTopEnd) {
   if (size <= 0 || env->GetArrayLength(tileArray) != size * size * 3) {
@@ -900,7 +900,7 @@ Java_com_hinnka_mycamera_ml_AiDenoiser_writeTileNative(
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_hinnka_mycamera_utils_DirectBufferAllocator_allocateNative(
+Java_fam_agentcam_kamera_utils_DirectBufferAllocator_allocateNative(
     JNIEnv *env, jobject, jlong capacity) {
   void *ptr = malloc(capacity);
   if (!ptr) {
@@ -911,7 +911,7 @@ Java_com_hinnka_mycamera_utils_DirectBufferAllocator_allocateNative(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_utils_DirectBufferPixelPacker_unpackRgba16TileToRgb16(
+Java_fam_agentcam_kamera_utils_DirectBufferPixelPacker_unpackRgba16TileToRgb16(
     JNIEnv *env, jobject, jobject sourceBuffer, jint sourceWidth,
     jint sourceHeight, jobject destinationBuffer, jint destinationWidth,
     jint destinationHeight, jint destinationLeft, jint destinationTop) {
@@ -957,7 +957,7 @@ Java_com_hinnka_mycamera_utils_DirectBufferPixelPacker_unpackRgba16TileToRgb16(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_utils_DirectBufferPixelPacker_packRgba16fToRgb16(
+Java_fam_agentcam_kamera_utils_DirectBufferPixelPacker_packRgba16fToRgb16(
     JNIEnv *env, jobject, jobject sourceBuffer, jint width, jint height,
     jobject destinationBuffer) {
   if (!sourceBuffer || !destinationBuffer || width <= 0 || height <= 0) {
@@ -985,7 +985,7 @@ Java_com_hinnka_mycamera_utils_DirectBufferPixelPacker_packRgba16fToRgb16(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_processor_GlesPixelBufferTransfer_uploadRgba16fPboToTexture(
+Java_fam_agentcam_kamera_processor_GlesPixelBufferTransfer_uploadRgba16fPboToTexture(
     JNIEnv *, jobject, jint pixelBufferObject, jint textureId, jint width, jint height) {
   if (pixelBufferObject <= 0 || textureId <= 0 || width <= 0 || height <= 0) {
     return JNI_FALSE;
@@ -1002,7 +1002,7 @@ Java_com_hinnka_mycamera_processor_GlesPixelBufferTransfer_uploadRgba16fPboToTex
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_hinnka_mycamera_utils_SuperResolutionDngWriter_encodeLosslessJpegNative(
+Java_fam_agentcam_kamera_utils_SuperResolutionDngWriter_encodeLosslessJpegNative(
     JNIEnv *env, jobject, jobject rawBuffer, jint width, jint height,
     jint samplesPerPixel, jint bitsPerSample, jint rowStep, jint colStep) {
   if (!rawBuffer || width <= 0 || height <= 0 || samplesPerPixel <= 0 ||
@@ -1045,7 +1045,7 @@ Java_com_hinnka_mycamera_utils_SuperResolutionDngWriter_encodeLosslessJpegNative
 }
 
 JNIEXPORT void JNICALL
-Java_com_hinnka_mycamera_utils_DirectBufferAllocator_freeNative(
+Java_fam_agentcam_kamera_utils_DirectBufferAllocator_freeNative(
     JNIEnv *env, jobject, jobject buffer) {
   if (!buffer) return;
   void *ptr = env->GetDirectBufferAddress(buffer);

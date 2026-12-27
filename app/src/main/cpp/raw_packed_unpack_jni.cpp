@@ -24,7 +24,7 @@ uint32_t PackedBitsPerPixel(uint32_t format) {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_hinnka_mycamera_raw_RawImageBufferLayout_describeByteCountNative(
+Java_fam_agentcam_kamera_raw_RawImageBufferLayout_describeByteCountNative(
     JNIEnv *env, jobject, jobject hardwareBuffer, jint format, jint width, jint height) {
   const auto rawFormat = static_cast<uint32_t>(format);
   const uint32_t bits = PackedBitsPerPixel(rawFormat);
@@ -58,7 +58,7 @@ Java_com_hinnka_mycamera_raw_RawImageBufferLayout_describeByteCountNative(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_RawPackedUnpacker_unpackNative(
+Java_fam_agentcam_kamera_raw_RawPackedUnpacker_unpackNative(
     JNIEnv *env, jobject, jobject sourceBuffer, jint sourceLimit,
     jobject destinationBuffer, jint format, jint width, jint height, jint rowStride) {
   const uint32_t bits = PackedBitsPerPixel(format);

@@ -167,7 +167,7 @@ bool copyFloat3(JNIEnv *env, jfloatArray source,
 } // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_hinnka_mycamera_gallery_Jpeg444ExportEncoder_writeNative(
+Java_fam_agentcam_kamera_gallery_Jpeg444ExportEncoder_writeNative(
     JNIEnv *env, jobject /* this */, jobject bitmap, jint output_fd,
     jint quality, jbyteArray icc_profile, jbyteArray exif) {
   try {
@@ -203,7 +203,7 @@ Java_com_hinnka_mycamera_gallery_Jpeg444ExportEncoder_writeNative(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_hinnka_mycamera_gallery_Jpeg444ExportEncoder_writeJpegRNative(
+Java_fam_agentcam_kamera_gallery_Jpeg444ExportEncoder_writeJpegRNative(
     JNIEnv *env, jobject /* this */, jobject base_bitmap, jobject gainmap_bitmap,
     jint output_fd, jint quality, jint gainmap_quality, jbyteArray icc_profile,
     jbyteArray exif, jint base_color_gamut, jfloatArray ratio_min,
@@ -274,7 +274,7 @@ Java_com_hinnka_mycamera_gallery_Jpeg444ExportEncoder_writeJpegRNative(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_gallery_Jpeg444ExportEncoder_isJpegRNative(
+Java_fam_agentcam_kamera_gallery_Jpeg444ExportEncoder_isJpegRNative(
     JNIEnv *env, jobject /* this */, jstring path) {
   if (!path) {
     return JNI_FALSE;

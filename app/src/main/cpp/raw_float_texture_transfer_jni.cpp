@@ -3,7 +3,7 @@
 #include <jni.h>
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_RawFloatTextureTransfer_nativeUpload(
+Java_fam_agentcam_kamera_raw_RawFloatTextureTransfer_nativeUpload(
     JNIEnv *, jobject, jint pbo, jint texture, jint width, jint height) {
   if (pbo <= 0 || texture <= 0 || width <= 0 || height <= 0)
     return JNI_FALSE;

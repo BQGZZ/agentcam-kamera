@@ -154,7 +154,7 @@ void ComputeChannelDirectionalPower(const float* residual,
 }  // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_RawFastMomentsCfaMeter_binRegionSumsNative(
+Java_fam_agentcam_kamera_raw_RawFastMomentsCfaMeter_binRegionSumsNative(
     JNIEnv* env, jobject /* thiz */, jobject raw_buffer, jint byte_offset,
     jint byte_limit, jint row_stride_bytes, jint column_stride_bytes,
     jintArray x_bin_starts_arr, jintArray x_bin_ends_arr,
@@ -326,7 +326,7 @@ Java_com_hinnka_mycamera_raw_RawFastMomentsCfaMeter_binRegionSumsNative(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_RawFloatTextureTransfer_copyPackedRedWithOriginHeaderNative(
+Java_fam_agentcam_kamera_raw_RawFloatTextureTransfer_copyPackedRedWithOriginHeaderNative(
     JNIEnv* env, jobject /* thiz */, jobject mapped_buffer, jint pixel_count,
     jfloatArray out_header_arr, jfloatArray out_values_arr) {
   if (mapped_buffer == nullptr || pixel_count <= 0 ||
@@ -366,7 +366,7 @@ Java_com_hinnka_mycamera_raw_RawFloatTextureTransfer_copyPackedRedWithOriginHead
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_RawFloatTextureTransfer_extractRgbaRedWithOriginHeaderNative(
+Java_fam_agentcam_kamera_raw_RawFloatTextureTransfer_extractRgbaRedWithOriginHeaderNative(
     JNIEnv* env, jobject /* thiz */, jobject mapped_buffer, jint pixel_count,
     jfloatArray out_header_arr, jfloatArray out_values_arr) {
   if (mapped_buffer == nullptr || pixel_count <= 0 ||
@@ -411,7 +411,7 @@ Java_com_hinnka_mycamera_raw_RawFloatTextureTransfer_extractRgbaRedWithOriginHea
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_DemosaicNoisePropagationCalibrator_analyzeAtlasNative(
+Java_fam_agentcam_kamera_raw_DemosaicNoisePropagationCalibrator_analyzeAtlasNative(
     JNIEnv* env, jobject /* thiz */, jobject rgba_buffer, jint atlas_width,
     jint atlas_height, jint calibration_size, jint analysis_size,
     jint analysis_origin, jint slot_count, jint correlation_slot,
@@ -609,7 +609,7 @@ Java_com_hinnka_mycamera_raw_DemosaicNoisePropagationCalibrator_analyzeAtlasNati
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_DngProfileGainTableValidation_encodeFloat32GainsNative(
+Java_fam_agentcam_kamera_raw_DngProfileGainTableValidation_encodeFloat32GainsNative(
     JNIEnv* env, jobject /* thiz */, jfloatArray gains_arr,
     jbyteArray out_bytes_arr, jint byte_offset, jboolean little_endian,
     jfloat min_gain, jfloat max_gain, jfloatArray out_min_max_arr) {

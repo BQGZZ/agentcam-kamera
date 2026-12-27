@@ -53,7 +53,7 @@ bool bindHardwareBufferImage(jlong image_handle, jint texture_id, GLenum target)
 } // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_hinnka_mycamera_processor_GlesHardwareBufferImage_create(
+Java_fam_agentcam_kamera_processor_GlesHardwareBufferImage_create(
     JNIEnv *env, jobject, jobject hardware_buffer) {
   if (!hardware_buffer) {
     return 0;
@@ -109,19 +109,19 @@ Java_com_hinnka_mycamera_processor_GlesHardwareBufferImage_create(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_processor_GlesHardwareBufferImage_bind(
+Java_fam_agentcam_kamera_processor_GlesHardwareBufferImage_bind(
     JNIEnv *, jobject, jlong image_handle, jint texture_id) {
   return bindHardwareBufferImage(image_handle, texture_id, GL_TEXTURE_EXTERNAL_OES);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_processor_GlesHardwareBufferImage_bind2D(
+Java_fam_agentcam_kamera_processor_GlesHardwareBufferImage_bind2D(
     JNIEnv *, jobject, jlong image_handle, jint texture_id) {
   return bindHardwareBufferImage(image_handle, texture_id, GL_TEXTURE_2D);
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_hinnka_mycamera_processor_GlesHardwareBufferImage_destroy(
+Java_fam_agentcam_kamera_processor_GlesHardwareBufferImage_destroy(
     JNIEnv *, jobject, jlong image_handle) {
   std::unique_ptr<HardwareBufferEglImage> source(
       fromHardwareBufferImageJlong(image_handle));

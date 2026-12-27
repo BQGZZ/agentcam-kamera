@@ -2,7 +2,7 @@
 #include <jni.h>
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_hinnka_mycamera_raw_DngProfileGainTableValidation_validateGainsNative(
+Java_fam_agentcam_kamera_raw_DngProfileGainTableValidation_validateGainsNative(
     JNIEnv* env, jobject /* thiz */, jfloatArray gains, jfloat minimum,
     jfloat maximum) {
   if (gains == nullptr || !std::isfinite(minimum) ||

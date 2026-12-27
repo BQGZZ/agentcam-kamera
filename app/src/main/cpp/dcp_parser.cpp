@@ -267,7 +267,7 @@ void throwRuntimeException(JNIEnv *env, const std::string &message) {
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_com_hinnka_mycamera_raw_DcpNativeBridge_parseDcpToJson(
+Java_fam_agentcam_kamera_raw_DcpNativeBridge_parseDcpToJson(
     JNIEnv *env,
     jobject /* this */,
     jstring filePath
@@ -291,7 +291,7 @@ Java_com_hinnka_mycamera_raw_DcpNativeBridge_parseDcpToJson(
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_com_hinnka_mycamera_raw_DcpNativeBridge_decodeBigTableToJson(
+Java_fam_agentcam_kamera_raw_DcpNativeBridge_decodeBigTableToJson(
     JNIEnv *env,
     jobject /* this */,
     jstring encodedTable
@@ -315,7 +315,7 @@ Java_com_hinnka_mycamera_raw_DcpNativeBridge_decodeBigTableToJson(
 
 extern "C"
 JNIEXPORT jfloatArray JNICALL
-Java_com_hinnka_mycamera_raw_DcpNativeBridge_solveToneCurve(
+Java_fam_agentcam_kamera_raw_DcpNativeBridge_solveToneCurve(
     JNIEnv *env,
     jobject /* this */,
     jfloatArray pointsArray,

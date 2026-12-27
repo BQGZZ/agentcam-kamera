@@ -23,7 +23,7 @@
 -repackageclasses
 
 # Keep JNI used classes
--keep class com.hinnka.mycamera.raw.DngRawData {
+-keep class fam.agentcam.kamera.raw.DngRawData {
     <init>(...);
     *;
 }
