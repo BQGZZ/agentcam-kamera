@@ -14,8 +14,8 @@ android {
         applicationId = "fam.agentcam.kamera"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1-alpha"
+        versionCode = 4
+        versionName = "0.2.2-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -54,7 +54,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (project.findProperty("RELEASE_STORE_FILE") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -107,15 +109,12 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.fragment.ktx)
-    implementation(libs.androidx.recyclerview)
 
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.material.icons.core)
     implementation(libs.coil.compose)
-    implementation("me.saket.telephoto:zoomable-image-coil:0.18.0")
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.exifinterface)
-    implementation(libs.androidx.heifwriter)
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.animation.core)
@@ -127,7 +126,6 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.gson)
-    implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
     // LiteRT for Apache-2.0 on-device models (BlazeFace, Depth-Anything-3-Small).
     // Exclude optional Play Asset Delivery / GMS transitives used only for Play-delivered NPU packs.

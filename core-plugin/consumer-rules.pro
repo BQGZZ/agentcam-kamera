@@ -1,0 +1,1 @@
+-keep class fam.agentcam.kamera.core.plugin.PluginPackManifest { *; }

@@ -1,6 +1,7 @@
 package fam.agentcam.kamera.core.color
 
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 
 /**
@@ -10,27 +11,27 @@ import com.google.gson.reflect.TypeToken
  * Supports portable JSON export/import for sharing and L1 declarative bundles.
  */
 data class ColorRecipe(
-    val id: String,
-    val name: String,
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
     /** Warm (+) / Cool (-) shift in [-1f, 1f]. */
-    val temperature: Float = 0f,
+    @SerializedName("temperature") val temperature: Float = 0f,
     /** Magenta (+) / Green (-) tint in [-1f, 1f]. */
-    val tint: Float = 0f,
+    @SerializedName("tint") val tint: Float = 0f,
     /** S-curve contrast in [-1f, 1f]. */
-    val contrast: Float = 0f,
+    @SerializedName("contrast") val contrast: Float = 0f,
     /** Highlight recovery (-) / lift (+) in [-1f, 1f]. */
-    val highlights: Float = 0f,
+    @SerializedName("highlights") val highlights: Float = 0f,
     /** Shadow lift (+) / deepen (-) in [-1f, 1f]. */
-    val shadows: Float = 0f,
+    @SerializedName("shadows") val shadows: Float = 0f,
     /** Saturation boost (+) / desat (-) in [-1f, 1f]. */
-    val saturation: Float = 0f,
+    @SerializedName("saturation") val saturation: Float = 0f,
     /** Film matte black-level lift ("fade") in [0f, 1f]. */
-    val fade: Float = 0f,
+    @SerializedName("fade") val fade: Float = 0f,
     /** Subtle monochrome film grain intensity in [0f, 1f]. */
-    val grain: Float = 0f,
+    @SerializedName("grain") val grain: Float = 0f,
     /** Optional base built-in LUT ID that this recipe layers on top of (null = pure recipe). */
-    val baseLutId: String? = null,
-    val schemaVersion: Int = SCHEMA_VERSION,
+    @SerializedName("baseLutId") val baseLutId: String? = null,
+    @SerializedName("schemaVersion") val schemaVersion: Int = SCHEMA_VERSION,
 ) {
     fun clamped(): ColorRecipe = copy(
         name = name.trim().ifEmpty { "自定义配方" }.take(32),

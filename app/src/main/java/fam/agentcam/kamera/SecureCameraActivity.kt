@@ -13,6 +13,7 @@ import android.view.WindowManager
 class SecureCameraActivity : MainActivity() {
 
     override val isSecureCamera: Boolean = true
+    override val allowExternalIntentNavigation: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

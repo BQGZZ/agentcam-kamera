@@ -1,0 +1,2 @@
+-keep class fam.agentcam.kamera.core.settings.HardwareProfile { *; }
+-keep class fam.agentcam.kamera.core.settings.MeteringHint { *; }

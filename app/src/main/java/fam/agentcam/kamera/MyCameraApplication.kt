@@ -1,19 +1,29 @@
 package fam.agentcam.kamera
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import fam.agentcam.kamera.core.capture.CaptureRecoveryWorker
+import fam.agentcam.kamera.core.capture.ScopedMediaCaptureStore
 import fam.agentcam.kamera.core.settings.OfflineGate
+import fam.agentcam.kamera.ml.SharedDepthEstimator
 import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
 import fam.agentcam.kamera.utils.StartupTrace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Clean-room Application entry point for AgentKamera (fam.agentcam.kamera).
  *
  * - Guarantees 0-byte outbound telemetry on startup (OfflineGate hard-locked).
  * - Enqueues WorkManager crash-recovery check for any staged captures left behind by an OS kill.
+ * - Sweeps stale temporary DNG staging cache and frees large depth model weights on memory pressure.
  */
 class MyCameraApplication : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -23,7 +33,19 @@ class MyCameraApplication : Application() {
         OfflineGate.setModelDownloadAllowed(false)
         RawColorCalibrationPolicy.mode = RawColorCalibrationMode.DEFAULT
         CaptureRecoveryWorker.enqueue(this)
+        appScope.launch {
+            ScopedMediaCaptureStore.sweepStaleDngStageCache(this@MyCameraApplication)
+        }
         StartupTrace.mark("Application.onCreate end")
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            appScope.launch {
+                runCatching { SharedDepthEstimator.close() }
+            }
+        }
     }
 
     companion object {

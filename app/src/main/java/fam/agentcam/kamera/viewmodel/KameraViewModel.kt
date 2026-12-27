@@ -7,13 +7,16 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.DngCreator
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
@@ -40,6 +43,7 @@ import fam.agentcam.kamera.core.agent.FaceFrameQualityScorer
 import fam.agentcam.kamera.core.agent.MotionSafeShutterAdvisor
 import fam.agentcam.kamera.core.capture.AgentStudioDatabase
 import fam.agentcam.kamera.core.capture.CaptureEntity
+import fam.agentcam.kamera.core.capture.CaptureExifMetadata
 import fam.agentcam.kamera.core.capture.CapturePersistService
 import fam.agentcam.kamera.core.capture.EditVersionEntity
 import fam.agentcam.kamera.core.capture.EditVersionKind
@@ -81,14 +85,17 @@ import fam.agentcam.kamera.utils.ShutterSoundPlayer
 import fam.agentcam.kamera.utils.VibrationHelper
 import fam.agentcam.kamera.utils.YuvProcessor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -210,6 +217,8 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     private var lastAppliedUseRaw: Boolean? = null
     private var coldStartLookRestored = false
+    private val lutsInitialized = MutableStateFlow(false)
+    private var pendingProfileAfterSwitch: Pair<String, HardwareProfile>? = null
 
     private var shutterAcceptWatchdog: Job? = null
     private var shutterCompleteWatchdog: Job? = null
@@ -269,6 +278,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             lutManager.initialize()
             rebuildLookCatalog(settings.value)
+            lutsInitialized.value = true
             val debugInstalled = DepthModelManager.ensureBundledDebugModelInstalled(appContext)
             if (debugInstalled) {
                 PLog.i(TAG, "Debug bundled Depth-Anything-3-Small ready")
@@ -296,37 +306,47 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Observe V4 Settings
+        // Observe V4 Settings (wait for real DataStore emission + LUT init before cold-start restore)
         viewModelScope.launch {
-            settings.collect { s ->
-                val wantRaw = s.saveDng
-                if (lastAppliedUseRaw != wantRaw) {
-                    lastAppliedUseRaw = wantRaw
-                    hardwareGateway.setUseRaw(wantRaw)
-                }
-                val profiles = HardwareProfile.allProfiles(s.customC1, s.customC2)
-                _uiState.update {
-                    it.copy(
-                        profiles = profiles,
-                        activeProfileId = s.activeProfileId,
-                    )
-                }
-                rebuildLookCatalog(s)
-                syncGpsUpdates(s.recordGpsLocation)
+            settingsRepository.settings
+                .combine(lutsInitialized) { s, ready -> s to ready }
+                .collect { (s, ready) ->
+                    val wantRaw = s.saveDng
+                    if (lastAppliedUseRaw != wantRaw) {
+                        lastAppliedUseRaw = wantRaw
+                        hardwareGateway.setUseRaw(wantRaw)
+                    }
+                    val profiles = HardwareProfile.allProfiles(s.customC1, s.customC2)
+                    _uiState.update {
+                        it.copy(
+                            profiles = profiles,
+                            activeProfileId = s.activeProfileId,
+                        )
+                    }
+                    rebuildLookCatalog(s)
+                    syncGpsUpdates(s.recordGpsLocation)
 
-                if (!coldStartLookRestored && _uiState.value.allLooks.isNotEmpty()) {
-                    coldStartLookRestored = true
-                    applyColdStartIdleRule(s)
+                    if (ready && !coldStartLookRestored) {
+                        coldStartLookRestored = true
+                        applyColdStartIdleRule(s)
+                    }
                 }
-            }
         }
 
-        // Observe Camera2 state -> immutable HardwareCameraReadout + UnifiedZoom
+        // Observe Camera2 state -> immutable HardwareCameraReadout + UnifiedZoom + pending profile
         viewModelScope.launch {
             cameraState.collect { camState ->
                 val readout = hardwareGateway.toReadout(camState)
                 _uiState.update { it.copy(readout = readout) }
                 refreshUnifiedZoomMetadata(camState)
+                val pending = pendingProfileAfterSwitch
+                if (pending != null &&
+                    camState.currentCameraId == pending.first &&
+                    camState.isPreviewActive
+                ) {
+                    pendingProfileAfterSwitch = null
+                    hardwareGateway.applyHardwareProfileBounds(pending.second)
+                }
             }
         }
 
@@ -511,7 +531,8 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             while (true) {
                 delay(LIVE_ANALYSIS_INTERVAL_MS)
                 val ui = _uiState.value
-                if (!ui.readout.isPreviewActive || ui.thermalThrottled || ui.liveGridActive) continue
+                val thermalPaused = settings.value.thermalThrottleGuard && ui.thermalThrottled
+                if (!ui.readout.isPreviewActive || thermalPaused || ui.liveGridActive) continue
                 val needHistogram = ui.mode == KameraMode.PRO && settings.value.showProHistogram
                 val frame = grabLowResFrame(320L) ?: continue
                 try {
@@ -651,10 +672,30 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             saveCurrentSetupToProfileSlot(profile)
             return
         }
+        var switchingToCameraId: String? = null
         profile.targetUnifiedZoom?.let { targetZoom ->
+            val st = cameraState.value
+            val active = st.getCurrentCameraInfo()
+            if (active?.lensType != LensType.FRONT) {
+                val res = UnifiedZoomCoordinator.resolveTarget(
+                    requestedUnifiedZoom = targetZoom,
+                    cameras = st.availableCameras,
+                    currentCamera = active,
+                    preferSingleLogicalSession = !settings.value.saveDng,
+                )
+                if (res != null && res.requiresCameraSwitch) {
+                    switchingToCameraId = res.targetCamera.cameraId
+                }
+            }
             setUnifiedZoom(targetZoom, immediateSwitch = true)
         }
-        hardwareGateway.applyHardwareProfileBounds(profile)
+        val targetId = switchingToCameraId
+        if (targetId != null) {
+            pendingProfileAfterSwitch = targetId to profile
+        } else {
+            pendingProfileAfterSwitch = null
+            hardwareGateway.applyHardwareProfileBounds(profile)
+        }
         _uiState.update { it.copy(activeProfileId = profile.id) }
         viewModelScope.launch {
             settingsRepository.update { it.copy(activeProfileId = profile.id) }
@@ -826,9 +867,10 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     equivalentFocalMm = focalMm,
                     currentShutterNs = r.shutterSpeedNs,
                 )
+                val positiveOnly = settings.value.positiveCueOnly
                 targetMinShutter = shutterAdvice.safeMinShutterNs
                 if (shutterAdvice.blurRiskDetected) {
-                    cues += shutterAdvice.labelZh
+                    cues += if (positiveOnly) shutterAdvice.labelZh else "快门偏慢·已提速 (${shutterAdvice.labelZh})"
                 }
 
                 // 2. L1 OKLab Ambient / Highlight Protect + L2a BlazeFace + L2b DA3-Small Depth
@@ -844,7 +886,11 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (scene.ambientFingerprint.isWeirdLight) {
                         targetWeirdLight = true
-                        cues += "保留${scene.ambientFingerprint.mood.labelZh}"
+                        cues += if (positiveOnly) {
+                            "保留${scene.ambientFingerprint.mood.labelZh}"
+                        } else {
+                            "检测到偏色氛围光·${scene.ambientFingerprint.mood.labelZh}"
+                        }
                     }
 
                     // L2a BlazeFace priority eye AF+AE
@@ -1178,6 +1224,80 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun importCubeLutBytes(displayName: String, cubeBytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val imported = lutManager.importCustomCube(displayName, cubeBytes)
+            if (imported == null) {
+                showBanner("无法识别的 .cube LUT 文件")
+                return@launch
+            }
+            rebuildLookCatalog(settings.value)
+            withContext(Dispatchers.Main) {
+                selectLook(imported.id, 1f)
+                showBanner("已导入 LUT：${imported.getName()}")
+            }
+        }
+    }
+
+    fun importPluginPackZip(zipBytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pack = runCatching {
+                PluginPackParser.parseZipStream(zipBytes.inputStream())
+            }.onFailure { err ->
+                PLog.w(TAG, "Failed parsing .agentcam.zip plugin pack", err)
+            }.getOrNull()
+            if (pack == null) {
+                showBanner("插件包解析失败或超出安全限制")
+                return@launch
+            }
+
+            var importedLuts = 0
+            var firstLutId: String? = null
+            for ((fileName, bytes) in pack.cubeLutFiles) {
+                val info = lutManager.importCustomCube(fileName, bytes)
+                if (info != null) {
+                    importedLuts++
+                    if (firstLutId == null) firstLutId = info.id
+                }
+            }
+            if (importedLuts > 0) rebuildLookCatalog(settings.value)
+
+            if (pack.recipes.isNotEmpty() || pack.hardwareProfiles.isNotEmpty()) {
+                settingsRepository.update { cur ->
+                    val existing = ColorRecipe.listFromJson(cur.customRecipesJson).toMutableList()
+                    for (r in pack.recipes) {
+                        existing.removeAll { it.id == r.id }
+                        existing.add(0, r)
+                    }
+                    var nextC1 = cur.customC1
+                    var nextC2 = cur.customC2
+                    for (prof in pack.hardwareProfiles) {
+                        val slot = when {
+                            nextC1 == null -> HardwareProfileSlot.C1
+                            nextC2 == null -> HardwareProfileSlot.C2
+                            else -> null
+                        } ?: break
+                        val saved = prof.copy(id = slot.id, labelZh = slot.labelZh, isUserSlot = true, isPopulated = true)
+                        if (slot == HardwareProfileSlot.C1) nextC1 = saved else nextC2 = saved
+                    }
+                    cur.copy(
+                        customRecipesJson = ColorRecipe.listToJson(existing),
+                        customC1 = nextC1,
+                        customC2 = nextC2,
+                    )
+                }
+            }
+
+            val title = pack.manifest.title.ifBlank { pack.manifest.packId.ifBlank { "插件包" } }
+            val selectId = pack.recipes.firstOrNull()?.id ?: firstLutId
+            if (selectId != null) {
+                delay(50)
+                withContext(Dispatchers.Main) { selectLook(selectId, 1f) }
+            }
+            showBanner("已导入「$title」：${pack.recipes.size} 配方 / $importedLuts LUT")
+        }
+    }
+
     private fun pushLivePipelineState() {
         _uiState.update { cur ->
             cur.copy(
@@ -1375,6 +1495,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             var stagedJpgFile: File? = null
             var stagedDngFile: File? = null
             var capturedOpticalGeometry: OpticalLensGeometry? = null
+            var captureExifMeta: CaptureExifMetadata? = null
             var savedJpgUri: Uri? = null
             var savedDngUri: Uri? = null
             var companionBitmap: Bitmap? = null
@@ -1389,31 +1510,59 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                                 val bytes = ByteArray(buffer.remaining())
                                 buffer.get(bytes)
                                 val rawJpgFile = File(stagingDir, "$stem.jpg")
-                                rawJpgFile.writeBytes(bytes)
+                                FileOutputStream(rawJpgFile).use { out ->
+                                    out.write(bytes)
+                                    out.fd.sync()
+                                }
                                 stagedJpgFile = rawJpgFile
-                                companionBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                companionBitmap = decoded?.let { bmp ->
+                                    val orient = runCatching {
+                                        ExifInterface(bytes.inputStream()).getAttributeInt(
+                                            ExifInterface.TAG_ORIENTATION,
+                                            ExifInterface.ORIENTATION_NORMAL,
+                                        )
+                                    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                                    rotateBitmapByExif(bmp, orient)
+                                }
+                                captureExifMeta = buildCaptureExifMetadata(frame.captureResult, uiSnap, capturedAtMs, captureLocation)
                             }
                             ImageFormat.YUV_420_888 -> {
-                                companionBitmap = YuvProcessor.processAndToBitmap(
+                                val bmp = YuvProcessor.processAndToBitmap(
                                     image = safeImage.image,
                                     aspectRatio = null,
                                     rotation = frame.captureInfo.orientation,
                                 )
+                                companionBitmap = bmp
+                                // Zero-drop crash safety: persist ungraded JPG to staging BEFORE bake/publish
+                                val rawYuvJpg = File(stagingDir, "$stem.jpg")
+                                runCatching {
+                                    FileOutputStream(rawYuvJpg).use { out ->
+                                        bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                        out.fd.sync()
+                                    }
+                                    stagedJpgFile = rawYuvJpg
+                                }
+                                captureExifMeta = buildCaptureExifMetadata(frame.captureResult, uiSnap, capturedAtMs, captureLocation)
                             }
                             ImageFormat.RAW_SENSOR, ImageFormat.RAW10, ImageFormat.RAW12 -> {
                                 val chars = frame.characteristics
                                 val result = frame.captureResult
                                 if (chars != null && result != null) {
-                                    OpticalLensGeometry.fromCamera2(chars, result)?.let { geom ->
+                                    val activeCam = cameraState.value.getCurrentCameraInfo()
+                                    val isUltraWide = (activeCam?.lensType == LensType.BACK_ULTRA_WIDE) ||
+                                        (uiSnap.equivalentFocalMm != null && uiSnap.equivalentFocalMm <= 24)
+                                    OpticalLensGeometry.fromCamera2(chars, result, isUltraWide = isUltraWide)?.let { geom ->
                                         capturedOpticalGeometry = geom
                                         OpticalLensGeometry.saveSidecar(appContext, stem, geom)
                                         PLog.i(
                                             TAG,
                                             "RAW optical meta [$stem]: pre=${geom.preCorrectionWidth}x${geom.preCorrectionHeight} " +
                                                 "active=[${geom.activeLeft},${geom.activeTop},${geom.activeRight},${geom.activeBottom}] " +
-                                                "hasDist=${geom.hasNonZeroDistortion()} hasInset=${geom.hasActiveCropInset()}"
+                                                "uw=${geom.isUltraWide} hasDist=${geom.hasNonZeroDistortion()} hasInset=${geom.hasActiveCropInset()}"
                                         )
                                     }
+                                    captureExifMeta = buildCaptureExifMetadata(result, uiSnap, capturedAtMs, captureLocation)
                                     val dngFile = File(stagingDir, "$stem.dng")
                                     val exifOrientation = exifOrientationFromDegrees(frame.captureInfo.orientation)
                                     FileOutputStream(dngFile).use { out ->
@@ -1457,7 +1606,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     shutterNs = uiSnap.readout.shutterSpeedNs.takeIf { it > 0L },
                 )
 
-                // Phase 2: Publish untouched linear DNG atomically to MediaStore
+                // Phase 2: Publish untouched linear DNG atomically to MediaStore & persist URI immediately
                 stagedDngFile?.let { dngFile ->
                     savedDngUri = ScopedMediaCaptureStore.publishStagedFileAtomically(
                         context = appContext,
@@ -1465,12 +1614,14 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         displayName = "$stem.dng",
                         mimeType = "image/x-adobe-dng",
                     )
+                    savedDngUri?.let { uri -> capturePipeline.recordPublishedDngUri(stem, uri) }
                 }
 
                 // Phase 3: Develop companion PBR Neutral bitmap from DNG if needed, bake WYSIWYG LUT/Recipe into JPG
                 val dngToDevelop = stagedDngFile
                 if (companionBitmap == null && dngToDevelop != null) {
                     val sNow = settings.value
+                    val isUw = capturedOpticalGeometry?.isUltraWide == true
                     companionBitmap = RawDemosaicProcessor.getInstance().developDngToBitmap(
                         filePath = dngToDevelop.absolutePath,
                         engine = RawRenderingEngine.PbrNeutral,
@@ -1478,6 +1629,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         denoiseLevel = sNow.rawDenoiseLevel.levelCode,
                         applyOpticalFix = sNow.ultraWideOpticalFixEnabled,
                         opticalGeometry = capturedOpticalGeometry,
+                        allowDeadCornerCrop = sNow.ultraWideOpticalFixEnabled && isUw,
                     )
                 }
 
@@ -1508,6 +1660,8 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         bitmap = finalBmp,
                         quality = jpgQuality,
                         location = captureLocation,
+                        exifMetadata = captureExifMeta ?: buildCaptureExifMetadata(null, uiSnap, capturedAtMs, captureLocation),
+                        enforceSrgb = settings.value.socialSrgbGuard,
                     )
                     if (finalBmp !== srcBmp) finalBmp.recycle()
                     srcBmp.recycle()
@@ -1589,6 +1743,44 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         else -> ExifInterface.ORIENTATION_NORMAL
     }
 
+    private fun rotateBitmapByExif(source: Bitmap, exifOrientation: Int): Bitmap {
+        val degrees = when (exifOrientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return source
+        }
+        val matrix = Matrix().apply { postRotate(degrees) }
+        return runCatching {
+            Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true).also {
+                if (it !== source) source.recycle()
+            }
+        }.getOrDefault(source)
+    }
+
+    private fun buildCaptureExifMetadata(
+        result: CaptureResult?,
+        uiSnap: KameraUiState,
+        capturedAtMs: Long,
+        location: android.location.Location?,
+    ): CaptureExifMetadata {
+        val focalMm = result?.get(CaptureResult.LENS_FOCAL_LENGTH)
+        val fNum = result?.get(CaptureResult.LENS_APERTURE) ?: uiSnap.readout.currentAperture.takeIf { it > 0f }
+        val expNs = result?.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: uiSnap.readout.shutterSpeedNs.takeIf { it > 0L }
+        val iso = result?.get(CaptureResult.SENSOR_SENSITIVITY) ?: uiSnap.readout.iso.takeIf { it > 0 }
+        return CaptureExifMetadata(
+            make = Build.MANUFACTURER,
+            model = Build.MODEL,
+            dateTakenMs = capturedAtMs,
+            focalLengthMm = focalMm,
+            equivalentFocal35Mm = uiSnap.equivalentFocalMm,
+            fNumber = fNum,
+            exposureTimeSec = expNs?.let { it / 1_000_000_000.0 },
+            iso = iso,
+            location = location,
+        )
+    }
+
     // ==================== STUDIO ACTIONS ====================
 
     fun refreshStudioCaptures() {
@@ -1650,12 +1842,26 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         val baked = LiveColorPipelineProcessor.bakeBitmap(baseBitmap, lutTable, state)
         if (baked !== baseBitmap) baseBitmap.recycle()
         val exportStem = "${stem}_edit_${System.currentTimeMillis() % 100000}"
+        val sNow = settings.value
+        val captureMeta = studioDao.getCaptureByStem(stem)?.let { cap ->
+            CaptureExifMetadata(
+                make = Build.MANUFACTURER,
+                model = Build.MODEL,
+                dateTakenMs = cap.capturedAtMs,
+                equivalentFocal35Mm = cap.focalMm,
+                fNumber = cap.aperture,
+                exposureTimeSec = cap.shutterNs?.let { it / 1_000_000_000.0 },
+                iso = cap.iso,
+            )
+        }
         val uri = try {
             ScopedMediaCaptureStore.saveBitmapAsSrgbJpegAtomically(
                 context = appContext,
                 stem = exportStem,
                 bitmap = baked,
-                quality = settings.value.jpgQuality,
+                quality = sNow.jpgQuality,
+                exifMetadata = captureMeta,
+                enforceSrgb = sNow.socialSrgbGuard,
             )
         } finally {
             baked.recycle()
@@ -1678,22 +1884,45 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         uri
     }
 
-    suspend fun exportStudioBrightSocialCopy(stem: String, sourceUri: Uri): Uri? = withContext(Dispatchers.IO) {
-        val src = runCatching {
-            appContext.contentResolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it) }
-        }.getOrNull() ?: return@withContext null
+    suspend fun exportStudioBrightSocialCopy(
+        stem: String,
+        dngUri: Uri?,
+        jpgUri: Uri?,
+        overrideUri: Uri?,
+    ): Uri? = withContext(Dispatchers.IO) {
+        val src = if (overrideUri != null) {
+            runCatching {
+                appContext.contentResolver.openInputStream(overrideUri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        } else {
+            decodeSourceBitmapForStudio(stem, dngUri, jpgUri, maxEdge = 2800)
+        } ?: return@withContext null
         val bright = try {
             LiveColorPipelineProcessor.createBrightSocialCopy(src)
         } finally {
             src.recycle()
         }
         val exportStem = "${stem}_social_${System.currentTimeMillis() % 100000}"
+        val sNow = settings.value
+        val captureMeta = studioDao.getCaptureByStem(stem)?.let { cap ->
+            CaptureExifMetadata(
+                make = Build.MANUFACTURER,
+                model = Build.MODEL,
+                dateTakenMs = cap.capturedAtMs,
+                equivalentFocal35Mm = cap.focalMm,
+                fNumber = cap.aperture,
+                exposureTimeSec = cap.shutterNs?.let { it / 1_000_000_000.0 },
+                iso = cap.iso,
+            )
+        }
         val uri = try {
             ScopedMediaCaptureStore.saveBitmapAsSrgbJpegAtomically(
                 context = appContext,
                 stem = exportStem,
                 bitmap = bright,
-                quality = settings.value.jpgQuality,
+                quality = sNow.jpgQuality,
+                exifMetadata = captureMeta,
+                enforceSrgb = sNow.socialSrgbGuard,
             )
         } finally {
             bright.recycle()
@@ -1727,6 +1956,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         denoiseLevel = sNow.rawDenoiseLevel.levelCode,
                         applyOpticalFix = sNow.ultraWideOpticalFixEnabled,
                         opticalGeometry = sidecar,
+                        allowDeadCornerCrop = sNow.ultraWideOpticalFixEnabled && (sidecar?.isUltraWide == true),
                     )
                     if (dev != null) return dev
                 } finally {
@@ -1820,6 +2050,9 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         runCatching { blazeFaceDetector?.close() }
         blazeFaceDispatcher.close()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { SharedDepthEstimator.close() }
+        }
         shutterSound.release()
         hardwareGateway.release()
         super.onCleared()

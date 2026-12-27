@@ -65,6 +65,12 @@ class ReliableCapturePipeline(private val context: Context) {
         entity
     }
 
+    /** Records published DNG URI immediately after Phase 2 so a Phase-3 crash never duplicates the DNG. */
+    suspend fun recordPublishedDngUri(stem: String, dngUri: Uri) = withContext(Dispatchers.IO) {
+        val existing = dao.getCaptureByStem(stem) ?: return@withContext
+        dao.upsertCapture(existing.copy(dngUri = dngUri.toString()))
+    }
+
     /**
      * Step 2: Publishes staged files atomically via MediaStore IS_PENDING=1->0, records BlazeFace
      * quality scores, recomputes session best-shot crown, and cleans up staging files.
@@ -111,21 +117,23 @@ class ReliableCapturePipeline(private val context: Context) {
         }
     }
 
-    /** Recovers any STAGED captures left behind by an OS kill or crash. */
+    /** Recovers any STAGED captures left behind by an OS kill or crash without duplicating already-published files. */
     suspend fun recoverPendingStagedCaptures(): Int = withContext(Dispatchers.IO) {
         val pending = dao.getCapturesByStatus(CaptureStatus.STAGED)
         var recovered = 0
         for (item in pending) {
+            val existingJpgUri = item.jpgUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+            val existingDngUri = item.dngUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
             val jpgFile = item.stagedJpgPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
             val dngFile = item.stagedDngPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
-            if (jpgFile == null && dngFile == null) {
+            if (existingJpgUri == null && existingDngUri == null && jpgFile == null && dngFile == null) {
                 dao.upsertCapture(item.copy(status = CaptureStatus.FAILED))
                 continue
             }
-            val jpgUri = jpgFile?.let {
+            val jpgUri = existingJpgUri ?: jpgFile?.let {
                 ScopedMediaCaptureStore.publishStagedFileAtomically(appContext, it, "${item.stem}.jpg", "image/jpeg")
             }
-            val dngUri = dngFile?.let {
+            val dngUri = existingDngUri ?: dngFile?.let {
                 ScopedMediaCaptureStore.publishStagedFileAtomically(appContext, it, "${item.stem}.dng", "image/x-adobe-dng")
             }
             if (jpgUri != null || dngUri != null) {

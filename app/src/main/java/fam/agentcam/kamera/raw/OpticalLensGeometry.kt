@@ -3,7 +3,9 @@ package fam.agentcam.kamera.raw
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureResult
+import androidx.annotation.Keep
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import java.io.File
 import kotlin.math.abs
 
@@ -12,15 +14,17 @@ import kotlin.math.abs
  * DNG re-development can apply the exact Camera2 Brown-Conrady distortion model & active-array crop
  * even though Android's DngCreator omits LENS_DISTORTION opcodes on several devices (e.g., Z70U 18mm).
  */
+@Keep
 data class OpticalLensGeometry(
-    val preCorrectionWidth: Int,
-    val preCorrectionHeight: Int,
-    val activeLeft: Int,
-    val activeTop: Int,
-    val activeRight: Int,
-    val activeBottom: Int,
-    val distortion: FloatArray? = null,
-    val intrinsic: FloatArray? = null,
+    @SerializedName("preCorrectionWidth") val preCorrectionWidth: Int,
+    @SerializedName("preCorrectionHeight") val preCorrectionHeight: Int,
+    @SerializedName("activeLeft") val activeLeft: Int,
+    @SerializedName("activeTop") val activeTop: Int,
+    @SerializedName("activeRight") val activeRight: Int,
+    @SerializedName("activeBottom") val activeBottom: Int,
+    @SerializedName("distortion") val distortion: FloatArray? = null,
+    @SerializedName("intrinsic") val intrinsic: FloatArray? = null,
+    @SerializedName("isUltraWide") val isUltraWide: Boolean = false,
 ) {
     fun hasNonZeroDistortion(): Boolean {
         val d = distortion
@@ -44,6 +48,7 @@ data class OpticalLensGeometry(
             activeTop == other.activeTop &&
             activeRight == other.activeRight &&
             activeBottom == other.activeBottom &&
+            isUltraWide == other.isUltraWide &&
             ((distortion == null && other.distortion == null) ||
                 (distortion != null && other.distortion != null && distortion.contentEquals(other.distortion))) &&
             ((intrinsic == null && other.intrinsic == null) ||
@@ -57,6 +62,7 @@ data class OpticalLensGeometry(
         result = 31 * result + activeTop
         result = 31 * result + activeRight
         result = 31 * result + activeBottom
+        result = 31 * result + isUltraWide.hashCode()
         result = 31 * result + (distortion?.contentHashCode() ?: 0)
         result = 31 * result + (intrinsic?.contentHashCode() ?: 0)
         return result
@@ -66,7 +72,11 @@ data class OpticalLensGeometry(
         private const val SIDECAR_DIR = "optical_meta"
         private val gson = Gson()
 
-        fun fromCamera2(chars: CameraCharacteristics?, result: CaptureResult?): OpticalLensGeometry? {
+        fun fromCamera2(
+            chars: CameraCharacteristics?,
+            result: CaptureResult?,
+            isUltraWide: Boolean = false,
+        ): OpticalLensGeometry? {
             if (chars == null) return null
             val pre = chars.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)
                 ?: chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
@@ -96,6 +106,7 @@ data class OpticalLensGeometry(
                 activeBottom = actB,
                 distortion = dist?.copyOf(),
                 intrinsic = intr?.copyOf(),
+                isUltraWide = isUltraWide,
             )
         }
 

@@ -88,6 +88,44 @@ class LutManager(private val context: Context) {
         }
     }
 
+    fun importCustomCube(displayName: String, bytes: ByteArray): LutInfo? {
+        if (bytes.isEmpty()) return null
+        val validConfig = runCatching {
+            CubeLutParser.parse(bytes.inputStream())
+        }.getOrNull()?.takeIf { it.isValid() } ?: return null
+
+        val rawStem = displayName.substringAfterLast('/').substringAfterLast('\\')
+            .substringBeforeLast('.')
+        val safeStem = rawStem.replace(Regex("[^a-zA-Z0-9_\\-\\u4e00-\\u9fa5]+"), "_")
+            .trim('_')
+            .ifEmpty { "imported_lut_${System.currentTimeMillis()}" }
+            .take(48)
+
+        val dir = File(context.filesDir, CUSTOM_LUT_DIR)
+        if (!dir.isDirectory && !dir.mkdirs()) return null
+        val target = File(dir, "$safeStem.cube")
+        val tmp = File(dir, "$safeStem.cube.tmp")
+        return try {
+            tmp.outputStream().use { out ->
+                out.write(bytes)
+                out.fd.sync()
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            val lutId = "custom_$safeStem"
+            lutCache.put(lutId, validConfig)
+            initialize()
+            getLutInfo(lutId)
+        } catch (t: Throwable) {
+            tmp.delete()
+            PLog.e(TAG, "Failed importing custom .cube LUT: $displayName", t)
+            null
+        }
+    }
+
     fun clearCache() {
         lutCache.evictAll()
     }

@@ -50,6 +50,7 @@ class RawDemosaicProcessor private constructor() {
         usePbrNeutral: Boolean,
         denoiseLevel: Int,
         applyOpticalFix: Boolean,
+        allowDeadCornerCrop: Boolean,
         lensDistortionArr: FloatArray?,
         lensIntrinsicArr: FloatArray?,
         preW: Int,
@@ -66,29 +67,31 @@ class RawDemosaicProcessor private constructor() {
         filePath: String,
         colorSpace: ColorSpace = ColorSpace.SRGB,
     ): DngRawData? {
-        return try {
-            processDngNative(
-                filePath = filePath,
-                xr = colorSpace.xr,
-                yr = colorSpace.yr,
-                xg = colorSpace.xg,
-                yg = colorSpace.yg,
-                xb = colorSpace.xb,
-                yb = colorSpace.yb,
-                xw = colorSpace.xw,
-                yw = colorSpace.yw,
-                embeddedCalibrationOnly = false,
-                colorCalibrationMode = RawColorCalibrationPolicy.mode.ordinal,
-            )
-        } catch (t: Throwable) {
-            PLog.e(TAG, "Failed to read standard DNG: $filePath", t)
-            null
+        return synchronized(developLock) {
+            try {
+                processDngNative(
+                    filePath = filePath,
+                    xr = colorSpace.xr,
+                    yr = colorSpace.yr,
+                    xg = colorSpace.xg,
+                    yg = colorSpace.yg,
+                    xb = colorSpace.xb,
+                    yb = colorSpace.yb,
+                    xw = colorSpace.xw,
+                    yw = colorSpace.yw,
+                    embeddedCalibrationOnly = false,
+                    colorCalibrationMode = RawColorCalibrationPolicy.mode.ordinal,
+                )
+            } catch (t: Throwable) {
+                PLog.e(TAG, "Failed to read standard DNG: $filePath", t)
+                null
+            }
         }
     }
 
     /**
      * Develops a standard DNG file into a social-ready sRGB [Bitmap].
-     * Uses the OpenMP C++ pipeline (Brown-Conrady dewarp / Area-Binning, 4-diagonal optical
+     * Uses the OpenMP C++ pipeline (Brown-Conrady dewarp / Area-Binning, ultra-wide 4-diagonal optical
      * dead-corner guard, NoiseProfile cross-bilateral denoise, noise-cored micro-sharpen),
      * with a safe Kotlin fallback.
      */
@@ -99,13 +102,14 @@ class RawDemosaicProcessor private constructor() {
         denoiseLevel: Int = 2,
         applyOpticalFix: Boolean = true,
         opticalGeometry: OpticalLensGeometry? = null,
-    ): Bitmap? {
+        allowDeadCornerCrop: Boolean = opticalGeometry?.isUltraWide == true,
+    ): Bitmap? = synchronized(developLock) {
         val t0 = System.currentTimeMillis()
-        val dng = readStandardDng(filePath, ColorSpace.SRGB) ?: return null
-        return dng.use { data ->
+        val dng = readStandardDng(filePath, ColorSpace.SRGB) ?: return@synchronized null
+        return@synchronized dng.use { data ->
             val srcW = data.width
             val srcH = data.height
-            if (srcW <= 0 || srcH <= 0) return@use null
+            if (srcW < 4 || srcH < 4) return@use null
 
             val crop = data.defaultCrop?.takeIf {
                 it.size >= 4 && it[0] >= 0 && it[1] >= 0 && it[2] > it[0] && it[3] > it[1] &&
@@ -115,6 +119,7 @@ class RawDemosaicProcessor private constructor() {
             val cropT = crop?.get(1) ?: 0
             val cropW = (crop?.get(2) ?: srcW) - cropL
             val cropH = (crop?.get(3) ?: srcH) - cropT
+            if (cropW < 4 || cropH < 4) return@use null
             val exposureScale = 2.0.pow(data.baselineExposure.toDouble()).toFloat().coerceIn(0.125f, 8f)
 
             val outDims = IntArray(2)
@@ -138,6 +143,7 @@ class RawDemosaicProcessor private constructor() {
                     usePbrNeutral = engine == RawRenderingEngine.PbrNeutral,
                     denoiseLevel = denoiseLevel.coerceIn(0, 2),
                     applyOpticalFix = applyOpticalFix,
+                    allowDeadCornerCrop = allowDeadCornerCrop,
                     lensDistortionArr = opticalGeometry?.distortion,
                     lensIntrinsicArr = opticalGeometry?.intrinsic,
                     preW = opticalGeometry?.preCorrectionWidth ?: 0,
@@ -159,6 +165,7 @@ class RawDemosaicProcessor private constructor() {
                     TAG,
                     "DNG developed via C++: ${srcW}x${srcH} -> ${outDims[0]}x${outDims[1]}, " +
                         "iso=${data.iso}, denoise=$denoiseLevel, optFix=$applyOpticalFix, " +
+                        "deadCorner=$allowDeadCornerCrop, " +
                         "hasDist=${opticalGeometry?.hasNonZeroDistortion() == true}, ${elapsed}ms"
                 )
                 Bitmap.createBitmap(nativePixels, outDims[0], outDims[1], Bitmap.Config.ARGB_8888)
@@ -256,6 +263,7 @@ class RawDemosaicProcessor private constructor() {
 
     companion object {
         private const val TAG = "RawDemosaicProcessor"
+        private val developLock = Any()
         private const val SRGB_LUT_SIZE = 4096
         private val SRGB_LUT: ByteArray = ByteArray(SRGB_LUT_SIZE) { i ->
             val v = i.toDouble() / (SRGB_LUT_SIZE - 1)

@@ -49,8 +49,7 @@ class CapturePersistService : Service() {
             if (remaining == 0) {
                 runCatching {
                     val intent = Intent(context.applicationContext, CapturePersistService::class.java)
-                        .setAction(ACTION_STOP)
-                    context.applicationContext.startService(intent)
+                    context.applicationContext.stopService(intent)
                 }
             }
         }
@@ -59,13 +58,11 @@ class CapturePersistService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP || activeJobs.get() <= 0) {
-            stopSelfSafely()
-            return START_NOT_STICKY
-        }
+        // Android 12–16 requires startForeground() to be called promptly for every
+        // startForegroundService() invocation even if work already completed before delivery.
         ensureChannel()
         val notification = buildNotification()
-        runCatching {
+        val promoted = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -77,6 +74,9 @@ class CapturePersistService : Service() {
             }
         }.onFailure {
             Log.w(TAG, "Unable to promote CapturePersistService to foreground", it)
+        }.isSuccess
+
+        if (!promoted || intent?.action == ACTION_STOP || activeJobs.get() <= 0) {
             stopSelfSafely()
         }
         return START_NOT_STICKY

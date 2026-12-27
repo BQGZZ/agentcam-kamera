@@ -42,4 +42,16 @@ class PluginPackParserTest {
         assertEquals(1, pack.recipes.size)
         assertEquals("东京雨夜", pack.recipes.first().name)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsTooManyEntriesZipBomb() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            for (i in 0..128) {
+                zos.putNextEntry(ZipEntry("empty_$i.txt"))
+                zos.closeEntry()
+            }
+        }
+        PluginPackParser.parseZipStream(ByteArrayInputStream(baos.toByteArray()))
+    }
 }

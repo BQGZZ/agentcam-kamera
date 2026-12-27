@@ -57,11 +57,6 @@
             </intent-filter>
 
             <intent-filter>
-                <action android:name="android.media.action.IMAGE_CAPTURE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-
-            <intent-filter>
                 <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -74,14 +69,22 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
 
-            <!-- L1 declarative plugin / LUT bundle import -->
+            <!-- L1 declarative plugin / LUT / recipe bundle import -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" android:host="*" android:pathPattern=".*\\.cube" />
                 <data android:scheme="content" android:host="*" android:pathPattern=".*\\.CUBE" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\\.json" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\\.JSON" />
                 <data android:scheme="content" android:host="*" android:pathPattern=".*\\.agentcam\\.zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="application/json" />
             </intent-filter>
         </activity>
 

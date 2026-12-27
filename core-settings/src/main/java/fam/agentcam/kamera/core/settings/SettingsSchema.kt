@@ -54,7 +54,6 @@ data class KameraSettings(
     val defaultMode: KameraMode = KameraMode.SNAP,
     /** Re-opening after 30+ minutes resets look back to Original (Khronos PBR Neutral). */
     val autoResetFilterOnIdle: Boolean = true,
-    val rawPreviewInPro: Boolean = false,
 
     // Pro Section 3: File Parameters
     val jpgQuality: Int = 95,
@@ -114,7 +113,6 @@ class KameraSettingsRepository(private val context: Context) {
 
         val DEFAULT_MODE = stringPreferencesKey("default_mode")
         val AUTO_RESET_FILTER = booleanPreferencesKey("auto_reset_filter")
-        val RAW_PREVIEW_PRO = booleanPreferencesKey("raw_preview_pro")
 
         val JPG_QUALITY = intPreferencesKey("jpg_quality")
         val SOCIAL_SRGB_GUARD = booleanPreferencesKey("social_srgb_guard")
@@ -158,7 +156,6 @@ class KameraSettingsRepository(private val context: Context) {
             showProHistogram = p[Keys.SHOW_PRO_HISTOGRAM] ?: true,
             defaultMode = parseMode(p[Keys.DEFAULT_MODE]),
             autoResetFilterOnIdle = p[Keys.AUTO_RESET_FILTER] ?: true,
-            rawPreviewInPro = p[Keys.RAW_PREVIEW_PRO] ?: false,
             jpgQuality = (p[Keys.JPG_QUALITY] ?: 95).coerceIn(75, 100),
             socialSrgbGuard = p[Keys.SOCIAL_SRGB_GUARD] ?: true,
             rawDenoiseLevel = RawDenoiseLevel.fromName(p[Keys.RAW_DENOISE_LEVEL]),
@@ -191,7 +188,6 @@ class KameraSettingsRepository(private val context: Context) {
                 showProHistogram = p[Keys.SHOW_PRO_HISTOGRAM] ?: true,
                 defaultMode = parseMode(p[Keys.DEFAULT_MODE]),
                 autoResetFilterOnIdle = p[Keys.AUTO_RESET_FILTER] ?: true,
-                rawPreviewInPro = p[Keys.RAW_PREVIEW_PRO] ?: false,
                 jpgQuality = (p[Keys.JPG_QUALITY] ?: 95).coerceIn(75, 100),
                 socialSrgbGuard = p[Keys.SOCIAL_SRGB_GUARD] ?: true,
                 rawDenoiseLevel = RawDenoiseLevel.fromName(p[Keys.RAW_DENOISE_LEVEL]),
@@ -223,7 +219,6 @@ class KameraSettingsRepository(private val context: Context) {
             p[Keys.SHOW_PRO_HISTOGRAM] = next.showProHistogram
             p[Keys.DEFAULT_MODE] = next.defaultMode.name
             p[Keys.AUTO_RESET_FILTER] = next.autoResetFilterOnIdle
-            p[Keys.RAW_PREVIEW_PRO] = next.rawPreviewInPro
             p[Keys.JPG_QUALITY] = next.jpgQuality.coerceIn(75, 100)
             p[Keys.SOCIAL_SRGB_GUARD] = next.socialSrgbGuard
             p[Keys.RAW_DENOISE_LEVEL] = next.rawDenoiseLevel.name

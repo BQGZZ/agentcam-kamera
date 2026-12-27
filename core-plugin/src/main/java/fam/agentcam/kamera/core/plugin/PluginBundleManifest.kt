@@ -1,6 +1,7 @@
 package fam.agentcam.kamera.core.plugin
 
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import fam.agentcam.kamera.core.color.ColorRecipe
 import fam.agentcam.kamera.core.settings.HardwareProfile
 import java.io.InputStream
@@ -12,11 +13,11 @@ import java.util.zip.ZipInputStream
  * Strictly declarative data only (recipes, .cube LUTs, hardware profiles) — zero dynamic code loading.
  */
 data class PluginPackManifest(
-    val schemaVersion: Int = 1,
-    val packId: String = "",
-    val title: String = "",
-    val author: String = "",
-    val license: String = "Apache-2.0",
+    @SerializedName("schemaVersion") val schemaVersion: Int = 1,
+    @SerializedName("packId") val packId: String = "",
+    @SerializedName("title") val title: String = "",
+    @SerializedName("author") val author: String = "",
+    @SerializedName("license") val license: String = "Apache-2.0",
 )
 
 data class ParsedPluginPack(
@@ -27,6 +28,7 @@ data class ParsedPluginPack(
 )
 
 object PluginPackParser {
+    private const val MAX_ENTRY_COUNT = 128
     private const val MAX_ENTRY_BYTES = 8 * 1024 * 1024 // 8 MB safety ceiling per entry
     private const val MAX_TOTAL_BYTES = 24 * 1024 * 1024
     private val gson = Gson()
@@ -48,17 +50,22 @@ object PluginPackParser {
         }
     }
 
-    /** Safely unpacks an L1 declarative .agentcam.zip stream with Zip-Slip & size-bomb guards. */
+    /** Safely unpacks an L1 declarative .agentcam.zip stream with Zip-Slip, entry-count, & size-bomb guards. */
     fun parseZipStream(input: InputStream): ParsedPluginPack {
         var manifest = PluginPackManifest()
         val recipes = mutableListOf<ColorRecipe>()
         val profiles = mutableListOf<HardwareProfile>()
         val cubes = LinkedHashMap<String, ByteArray>()
         var totalRead = 0L
+        var entryCount = 0
 
         ZipInputStream(input).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
+                entryCount++
+                require(entryCount <= MAX_ENTRY_COUNT) {
+                    "Plugin pack exceeds max entry count ($MAX_ENTRY_COUNT)"
+                }
                 val name = entry.name
                 require(isSafeZipEntryName(name)) { "Unsafe zip entry path: $name" }
                 if (!entry.isDirectory) {

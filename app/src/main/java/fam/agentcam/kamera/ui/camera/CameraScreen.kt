@@ -337,7 +337,7 @@ fun CameraScreen(
                         unifiedZoomRatio = uiState.unifiedZoomRatio,
                         saveDng = settings.saveDng,
                         pendingSaveCount = uiState.pendingSaveCount,
-                        thermalThrottled = uiState.thermalThrottled,
+                        thermalThrottled = settings.thermalThrottleGuard && uiState.thermalThrottled,
                         weirdLightHint = uiState.weirdLightMoodLabel,
                     )
                 }

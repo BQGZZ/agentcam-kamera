@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="file" path="ml_models/" />
+    <exclude domain="file" path="capture_staging/" />
+    <exclude domain="file" path="optical_meta/" />
+    <exclude domain="file" path="photos/" />
     <exclude domain="file" path="datastore/byok_secrets.preferences_pb" />
     <exclude domain="sharedpref" path="byok_keystore_prefs.xml" />
+    <exclude domain="database" path="agent_studio.db" />
+    <exclude domain="database" path="agent_studio.db-wal" />
+    <exclude domain="database" path="agent_studio.db-shm" />
 </full-backup-content>

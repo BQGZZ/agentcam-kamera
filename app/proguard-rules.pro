@@ -12,12 +12,10 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
--keepattributes SourceFile,LineNumberTable
+# Preserve generic signatures for Gson TypeToken and line numbers for crash stacks
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
+# Hide original source file name when keeping line numbers
 -renamesourcefileattribute SourceFile
 
 -repackageclasses
@@ -27,6 +25,19 @@
     <init>(...);
     *;
 }
+-keep class fam.agentcam.kamera.raw.RawCameraCalibration {
+    <init>(...);
+    *;
+}
+-keep class fam.agentcam.kamera.raw.OpticalLensGeometry { *; }
+
+# Keep Gson-serialized models and TypeToken signatures
+-keep class fam.agentcam.kamera.core.settings.HardwareProfile { *; }
+-keep class fam.agentcam.kamera.core.settings.MeteringHint { *; }
+-keep class fam.agentcam.kamera.core.color.ColorRecipe { *; }
+-keep class fam.agentcam.kamera.core.plugin.PluginPackManifest { *; }
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
 
 # Keep native methods and their classes
 -keepclasseswithmembernames class * {

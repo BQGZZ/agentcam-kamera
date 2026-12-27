@@ -55,4 +55,11 @@ class SessionGrouperTest {
         assertEquals("KAM_2", summary.bestShotStem)
         assertEquals("content://2", summary.coverUri)
     }
+
+    @Test
+    fun newCaptureStemProducesUniqueNamesWithinSameMillisecond() {
+        val fixedMs = 1_700_000_000_123L
+        val stems = (0 until 20).map { ScopedMediaCaptureStore.newCaptureStem(fixedMs) }
+        assertEquals(20, stems.toSet().size)
+    }
 }

@@ -16,6 +16,8 @@
 #include <exception>
 #include <jni.h>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <omp.h>
 #include <string>
 #include <turbojpeg.h>
@@ -31,7 +33,6 @@
 #include "dng_image.h"
 #include "dng_info.h"
 #include "dng_linearization_info.h"
-#include "dng_lossless_jpeg.h"
 #include "dng_memory.h"
 #include "dng_memory_stream.h"
 #include "dng_mosaic_info.h"
@@ -50,6 +51,8 @@
 #endif
 
 namespace {
+
+std::mutex gDngSdkMutex;
 
 struct Matrix3x3 {
   float m[9];
@@ -184,10 +187,14 @@ static jobject createRawCameraCalibration(
 
   jclass calibrationClass =
       env->FindClass("fam/agentcam/kamera/raw/RawCameraCalibration");
-  if (!calibrationClass) return nullptr;
+  if (!calibrationClass) {
+    env->ExceptionClear();
+    return nullptr;
+  }
   jmethodID constructor = env->GetMethodID(
       calibrationClass, "<init>", "([F[FII[F[F[F[F[F)V");
   if (!constructor) {
+    env->ExceptionClear();
     env->DeleteLocalRef(calibrationClass);
     return nullptr;
   }
@@ -209,6 +216,10 @@ static jobject createRawCameraCalibration(
   jobject result = env->NewObject(
       calibrationClass, constructor, color1, color2, illuminant1, illuminant2,
       analog, calibration1, calibration2, forward1, forward2);
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    result = nullptr;
+  }
 
   if (color1) env->DeleteLocalRef(color1);
   if (color2) env->DeleteLocalRef(color2);
@@ -509,6 +520,8 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
     return nullptr;
   }
 
+  std::lock_guard<std::mutex> dngLock(gDngSdkMutex);
+
   try {
     dng_host host;
     dng_file_stream stream(path);
@@ -558,12 +571,13 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
     const int rowStride = width * samplesPerPixel * static_cast<int>(sizeof(uint16_t));
     const size_t totalBytes = static_cast<size_t>(rowStride) * static_cast<size_t>(height);
 
-    void *rawPtr = malloc(totalBytes);
-    if (!rawPtr) {
+    std::unique_ptr<void, decltype(&std::free)> rawGuard(std::malloc(totalBytes), &std::free);
+    if (!rawGuard) {
       LOGE("processDngNative: failed to allocate %zu bytes", totalBytes);
       env->ReleaseStringUTFChars(filePath, path);
       return nullptr;
     }
+    void *rawPtr = rawGuard.get();
 
     const size_t sampleCount = static_cast<size_t>(width) * static_cast<size_t>(height) *
                                static_cast<size_t>(samplesPerPixel);
@@ -598,8 +612,8 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
     }
 
     jobject rawDataBuffer = env->NewDirectByteBuffer(rawPtr, static_cast<jlong>(totalBytes));
-    if (!rawDataBuffer) {
-      free(rawPtr);
+    if (!rawDataBuffer || env->ExceptionCheck()) {
+      env->ExceptionClear();
       env->ReleaseStringUTFChars(filePath, path);
       return nullptr;
     }
@@ -718,21 +732,29 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
     const float whiteLevel = 65535.0f;
 
     jfloatArray blackLevelArray = env->NewFloatArray(4);
-    env->SetFloatArrayRegion(blackLevelArray, 0, 4, blackLevels);
     jfloatArray preMulArray = env->NewFloatArray(4);
-    env->SetFloatArrayRegion(preMulArray, 0, 4, preMul);
     jfloatArray wbArray = env->NewFloatArray(4);
-    env->SetFloatArrayRegion(wbArray, 0, 4, wb);
     jfloatArray colorMatrixArray = env->NewFloatArray(9);
-    env->SetFloatArrayRegion(colorMatrixArray, 0, 9, finalCCM.m);
     jfloatArray cameraWhiteArray = env->NewFloatArray(3);
-    env->SetFloatArrayRegion(cameraWhiteArray, 0, 3, cameraWhiteVals);
     jfloatArray whitePointXyArray = env->NewFloatArray(2);
-    env->SetFloatArrayRegion(whitePointXyArray, 0, 2, whitePointXyVals);
     jstring cameraMake = env->NewStringUTF(makeStr.c_str());
     jstring cameraModel = env->NewStringUTF(modelStr.c_str());
-
     jintArray activeArray = env->NewIntArray(4);
+    if (!blackLevelArray || !preMulArray || !wbArray || !colorMatrixArray ||
+        !cameraWhiteArray || !whitePointXyArray || !cameraMake || !cameraModel ||
+        !activeArray || env->ExceptionCheck()) {
+      env->ExceptionClear();
+      env->ReleaseStringUTFChars(filePath, path);
+      return nullptr;
+    }
+
+    env->SetFloatArrayRegion(blackLevelArray, 0, 4, blackLevels);
+    env->SetFloatArrayRegion(preMulArray, 0, 4, preMul);
+    env->SetFloatArrayRegion(wbArray, 0, 4, wb);
+    env->SetFloatArrayRegion(colorMatrixArray, 0, 9, finalCCM.m);
+    env->SetFloatArrayRegion(cameraWhiteArray, 0, 3, cameraWhiteVals);
+    env->SetFloatArrayRegion(whitePointXyArray, 0, 2, whitePointXyVals);
+
     jint aa[4] = {0, 0, width, height};
     env->SetIntArrayRegion(activeArray, 0, 4, aa);
 
@@ -745,8 +767,12 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
       if (cwCrop > 0 && chCrop > 0 && cl >= 0 && ct >= 0 &&
           cl + cwCrop <= width && ct + chCrop <= height) {
         defaultCropArray = env->NewIntArray(4);
-        jint dc[4] = {cl, ct, cl + cwCrop, ct + chCrop};
-        env->SetIntArrayRegion(defaultCropArray, 0, 4, dc);
+        if (defaultCropArray) {
+          jint dc[4] = {cl, ct, cl + cwCrop, ct + chCrop};
+          env->SetIntArrayRegion(defaultCropArray, 0, 4, dc);
+        } else {
+          env->ExceptionClear();
+        }
       }
     }
 
@@ -760,13 +786,28 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
         npVals[i * 2 + 1] = static_cast<float>(np.NoiseFunction(i).Offset());
       }
       noiseProfileArray = env->NewFloatArray(8);
-      env->SetFloatArrayRegion(noiseProfileArray, 0, 8, npVals);
+      if (noiseProfileArray) {
+        env->SetFloatArrayRegion(noiseProfileArray, 0, 8, npVals);
+      } else {
+        env->ExceptionClear();
+      }
     }
 
     jclass dngDataClass = env->FindClass("fam/agentcam/kamera/raw/DngRawData");
+    if (!dngDataClass) {
+      env->ExceptionClear();
+      env->ReleaseStringUTFChars(filePath, path);
+      return nullptr;
+    }
     jmethodID constructor = env->GetMethodID(
         dngDataClass, "<init>",
         "(Ljava/nio/ByteBuffer;IIIIF[F[F[F[F[F[FLjava/lang/String;Ljava/lang/String;IIFF[FII[FFIJF[I[I[F[F[ILandroid/graphics/Bitmap;Lfam/agentcam/kamera/raw/RawCameraCalibration;ZZ)V");
+    if (!constructor) {
+      env->ExceptionClear();
+      env->DeleteLocalRef(dngDataClass);
+      env->ReleaseStringUTFChars(filePath, path);
+      return nullptr;
+    }
 
     jobject dngData = env->NewObject(
         dngDataClass, constructor, rawDataBuffer, width, height, rowStride,
@@ -777,7 +818,15 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_processDngNative(
         activeArray, defaultCropArray, noiseProfileArray, nullptr, nullptr,
         nullptr, rawCameraCalibration, static_cast<jboolean>(hasAsShotWhiteXy),
         JNI_FALSE);
+    env->DeleteLocalRef(dngDataClass);
 
+    if (!dngData || env->ExceptionCheck()) {
+      env->ExceptionClear();
+      env->ReleaseStringUTFChars(filePath, path);
+      return nullptr;
+    }
+
+    rawGuard.release();
     env->ReleaseStringUTFChars(filePath, path);
     return dngData;
   } catch (const dng_exception &e) {
@@ -805,109 +854,22 @@ JNIEXPORT void JNICALL Java_fam_agentcam_kamera_raw_DngRawData_freeNativeBuffer(
   }
 }
 
-JNIEXPORT void JNICALL
-Java_fam_agentcam_kamera_ml_AiDenoiser_readTileNative(
-    JNIEnv *env, jobject, jobject bitmap, jint x, jint y, jint size,
-    jfloatArray outArray) {
-  if (size <= 0 || env->GetArrayLength(outArray) != size * size * 3) {
-    LOGE("AI denoise readTile: invalid tile buffer");
-    return;
-  }
-  AndroidBitmapInfo info;
-  void *pixels = nullptr;
-  if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
-      info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
-      AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) {
-    LOGE("AI denoise readTile: failed to lock RGBA_8888 bitmap");
-    return;
-  }
-  auto *out = static_cast<float *>(env->GetPrimitiveArrayCritical(outArray, nullptr));
-  if (out != nullptr) {
-    const int width = static_cast<int>(info.width);
-    const int height = static_cast<int>(info.height);
-    const int stride = static_cast<int>(info.stride / 4);
-    const auto *src = static_cast<const uint32_t *>(pixels);
-    constexpr float kInv255 = 1.0f / 255.0f;
-#pragma omp parallel for num_threads(8)
-    for (int ty = 0; ty < size; ++ty) {
-      const int sy = std::clamp(y + ty, 0, height - 1);
-      const uint32_t *row = src + sy * stride;
-      float *o = out + ty * size * 3;
-      for (int tx = 0; tx < size; ++tx) {
-        const uint32_t pixel = row[std::clamp(x + tx, 0, width - 1)];
-        o[tx * 3 + 0] = static_cast<float>(pixel & 0xFF) * kInv255;
-        o[tx * 3 + 1] = static_cast<float>((pixel >> 8) & 0xFF) * kInv255;
-        o[tx * 3 + 2] = static_cast<float>((pixel >> 16) & 0xFF) * kInv255;
-      }
-    }
-    env->ReleasePrimitiveArrayCritical(outArray, out, 0);
-  }
-  AndroidBitmap_unlockPixels(env, bitmap);
-}
-
-JNIEXPORT void JNICALL
-Java_fam_agentcam_kamera_ml_AiDenoiser_writeTileNative(
-    JNIEnv *env, jobject, jfloatArray tileArray, jobject dstBitmap, jint x,
-    jint y, jint size, jint blendLeftEnd, jint blendTopEnd) {
-  if (size <= 0 || env->GetArrayLength(tileArray) != size * size * 3) {
-    LOGE("AI denoise writeTile: invalid tile buffer");
-    return;
-  }
-  AndroidBitmapInfo info;
-  void *pixels = nullptr;
-  if (AndroidBitmap_getInfo(env, dstBitmap, &info) < 0 ||
-      info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
-      AndroidBitmap_lockPixels(env, dstBitmap, &pixels) < 0) {
-    LOGE("AI denoise writeTile: failed to lock destination bitmap");
-    return;
-  }
-  const auto *tile = static_cast<const float *>(env->GetPrimitiveArrayCritical(tileArray, nullptr));
-  if (tile != nullptr) {
-    const int x1 = std::min(x + size, static_cast<int>(info.width));
-    const int y1 = std::min(y + size, static_cast<int>(info.height));
-    const int stride = static_cast<int>(info.stride / 4);
-    auto *dst = static_cast<uint32_t *>(pixels);
-    auto ramp = [](int p, int start, int end) {
-      if (p >= end) return 1.0f;
-      const float t = (static_cast<float>(p - start) + 0.5f) / static_cast<float>(end - start);
-      return t * t * (3.0f - 2.0f * t);
-    };
-#pragma omp parallel for num_threads(8)
-    for (int py = y; py < y1; ++py) {
-      const float wy = ramp(py, y, blendTopEnd);
-      const float *trow = tile + (py - y) * size * 3;
-      uint32_t *drow = dst + py * stride;
-      for (int px = x; px < x1; ++px) {
-        const float w = wy * ramp(px, x, blendLeftEnd);
-        const float *t = trow + (px - x) * 3;
-        const uint32_t d = drow[px];
-        uint32_t packed = 0xFF000000u;
-        for (int c = 0; c < 3; ++c) {
-          float v = std::clamp(t[c], 0.0f, 1.0f) * 255.0f;
-          if (w < 1.0f) {
-            const float prev = static_cast<float>((d >> (8 * c)) & 0xFF);
-            v = prev + (v - prev) * w;
-          }
-          const auto q = static_cast<uint32_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
-          packed |= q << (8 * c);
-        }
-        drow[px] = packed;
-      }
-    }
-    env->ReleasePrimitiveArrayCritical(tileArray, const_cast<float *>(tile), JNI_ABORT);
-  }
-  AndroidBitmap_unlockPixels(env, dstBitmap);
-}
-
 JNIEXPORT jobject JNICALL
 Java_fam_agentcam_kamera_utils_DirectBufferAllocator_allocateNative(
     JNIEnv *env, jobject, jlong capacity) {
-  void *ptr = malloc(capacity);
+  if (capacity <= 0) return nullptr;
+  void *ptr = std::malloc(static_cast<size_t>(capacity));
   if (!ptr) {
     LOGE("Failed to allocate %lld bytes", (long long)capacity);
     return nullptr;
   }
-  return env->NewDirectByteBuffer(ptr, capacity);
+  jobject buf = env->NewDirectByteBuffer(ptr, capacity);
+  if (!buf || env->ExceptionCheck()) {
+    env->ExceptionClear();
+    std::free(ptr);
+    return nullptr;
+  }
+  return buf;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -999,49 +961,6 @@ Java_fam_agentcam_kamera_processor_GlesPixelBufferTransfer_uploadRgba16fPboToTex
   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
   glBindTexture(GL_TEXTURE_2D, 0);
   return error == GL_NO_ERROR ? JNI_TRUE : JNI_FALSE;
-}
-
-JNIEXPORT jbyteArray JNICALL
-Java_fam_agentcam_kamera_utils_SuperResolutionDngWriter_encodeLosslessJpegNative(
-    JNIEnv *env, jobject, jobject rawBuffer, jint width, jint height,
-    jint samplesPerPixel, jint bitsPerSample, jint rowStep, jint colStep) {
-  if (!rawBuffer || width <= 0 || height <= 0 || samplesPerPixel <= 0 ||
-      samplesPerPixel > 4 || bitsPerSample <= 0 || bitsPerSample > 16 ||
-      rowStep <= 0 || colStep <= 0) {
-    return nullptr;
-  }
-  void *rawPtr = env->GetDirectBufferAddress(rawBuffer);
-  jlong capacity = env->GetDirectBufferCapacity(rawBuffer);
-  const jlong requiredBytes =
-      static_cast<jlong>(height - 1) * rowStep * 2 +
-      static_cast<jlong>(width - 1) * colStep * 2 +
-      static_cast<jlong>(samplesPerPixel) * 2;
-  if (!rawPtr || capacity < requiredBytes) return nullptr;
-
-  try {
-    dng_memory_stream stream(gDefaultDNGMemoryAllocator);
-    DoEncodeLosslessJPEG(reinterpret_cast<const uint16 *>(rawPtr),
-                         static_cast<uint32>(height),
-                         static_cast<uint32>(width),
-                         static_cast<uint32>(samplesPerPixel),
-                         static_cast<uint32>(bitsPerSample),
-                         static_cast<int32>(rowStep),
-                         static_cast<int32>(colStep),
-                         stream);
-    AutoPtr<dng_memory_block> block(stream.AsMemoryBlock(gDefaultDNGMemoryAllocator));
-    if (!block.Get() || block->LogicalSize() == 0 ||
-        block->LogicalSize() > static_cast<uint32>(std::numeric_limits<jsize>::max())) {
-      return nullptr;
-    }
-    auto size = static_cast<jsize>(block->LogicalSize());
-    jbyteArray result = env->NewByteArray(size);
-    if (!result) return nullptr;
-    env->SetByteArrayRegion(result, 0, size,
-                            reinterpret_cast<const jbyte *>(block->Buffer()));
-    return result;
-  } catch (...) {
-    return nullptr;
-  }
 }
 
 JNIEXPORT void JNICALL

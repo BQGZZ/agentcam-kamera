@@ -28,8 +28,14 @@ jobs:
             app/src/main/cpp/CMakeLists.txt \
             app/src/main/AndroidManifest.xml \
             app/build.gradle.kts \
+            core-*/build.gradle.kts \
+            feature-*/build.gradle.kts \
             gradle/libs.versions.toml; then
             echo "ERROR: Forbidden dependency or permission detected!"
+            exit 1
+          fi
+          if [ -d "app/src/main/cpp/libjpeg-turbo/java/doc" ]; then
+            echo "ERROR: GPL javadoc directory must stay removed!"
             exit 1
           fi
           echo "Compliance gate passed."
@@ -40,8 +46,21 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug APK and Run Unit Tests
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
+      - name: Run all module unit tests and build Debug + Release APKs
+        run: ./gradlew testDebugUnitTest :app:assembleDebug :app:assembleRelease --no-daemon
+
+      - name: Verify Release APK excludes debug-only depth model
+        run: |
+          RELEASE_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$RELEASE_APK" ]; then
+            echo "ERROR: Release APK not found!"
+            exit 1
+          fi
+          if unzip -l "$RELEASE_APK" | grep -q "depth.tflite"; then
+            echo "ERROR: Release APK must not bundle depth.tflite!"
+            exit 1
+          fi
+          echo "Verified 0 depth.tflite assets in $RELEASE_APK"
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

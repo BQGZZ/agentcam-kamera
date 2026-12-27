@@ -33,12 +33,6 @@ SPDX-FileCopyrightText = "The libjpeg-turbo Project"
 SPDX-License-Identifier = "BSD-3-Clause AND IJG AND Zlib"
 
 [[annotations]]
-path = "app/src/main/cpp/libultrahdr/**"
-precedence = "override"
-SPDX-FileCopyrightText = "The Android Open Source Project"
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
 path = "app/src/main/cpp/dcp/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Adobe Systems Incorporated"

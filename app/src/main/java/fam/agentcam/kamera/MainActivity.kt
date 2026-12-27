@@ -1,11 +1,13 @@
 package fam.agentcam.kamera
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -24,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -34,14 +37,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import fam.agentcam.kamera.ui.camera.CameraScreen
 import fam.agentcam.kamera.ui.settings.SettingsScreen
 import fam.agentcam.kamera.ui.studio.StudioGalleryScreen
 import fam.agentcam.kamera.ui.theme.KameraTheme
 import fam.agentcam.kamera.viewmodel.KameraViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 object Routes {
     const val CAMERA = "camera"
@@ -49,20 +58,35 @@ object Routes {
     const val STUDIO = "studio"
 }
 
+/** Whitelist validation preventing exported Intent route injection crashes. */
+internal fun sanitizeExternalRoute(raw: String?): String? = when (raw) {
+    Routes.CAMERA, Routes.SETTINGS, Routes.STUDIO -> raw
+    else -> null
+}
+
 /**
  * Clean-room MainActivity for AgentKamera (fam.agentcam.kamera).
  *
  * - Single mandatory runtime permission: CAMERA (zero storage/audio/overlay popups).
- * - Handles Nubia Z70U physical two-stage shutter (KEYCODE_FOCUS / KEYCODE_CAMERA) and volume keys.
- * - Accepts zero-permission ACTION_SEND image intakes directly into Studio.
+ * - Handles Nubia Z70U physical two-stage shutter (KEYCODE_FOCUS / KEYCODE_CAMERA) and volume keys
+ *   strictly while on the camera viewfinder route.
+ * - Accepts zero-permission ACTION_SEND image intakes directly into Studio and bounded L1 imports.
  */
 open class MainActivity : ComponentActivity() {
 
+    companion object {
+        private const val MAX_JSON_OR_CUBE_BYTES = 8 * 1024 * 1024
+        private const val MAX_PLUGIN_ZIP_BYTES = 24 * 1024 * 1024
+    }
+
     open val isSecureCamera: Boolean = false
+    open val allowExternalIntentNavigation: Boolean = true
 
     private val viewModel: KameraViewModel by viewModels()
     private var hasCameraPermission by mutableStateOf(false)
     private var startRoute by mutableStateOf(Routes.CAMERA)
+    private var pendingRoute by mutableStateOf<String?>(null)
+    private var activeRoute by mutableStateOf(Routes.CAMERA)
 
     private val requestCameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -71,7 +95,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     open fun openUnlocked(route: String) {
-        startRoute = route
+        sanitizeExternalRoute(route)?.let { pendingRoute = it }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,7 +113,7 @@ open class MainActivity : ComponentActivity() {
             requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
 
-        handleIncomingIntent(intent)
+        handleIncomingIntent(intent, isInitialLaunch = true)
 
         setContent {
             KameraTheme {
@@ -101,6 +125,17 @@ open class MainActivity : ComponentActivity() {
                     )
                 } else {
                     val navController = rememberNavController()
+                    val backStackEntry by navController.currentBackStackEntryAsState()
+                    LaunchedEffect(backStackEntry?.destination?.route) {
+                        activeRoute = backStackEntry?.destination?.route ?: Routes.CAMERA
+                    }
+                    LaunchedEffect(pendingRoute) {
+                        val target = pendingRoute ?: return@LaunchedEffect
+                        if (navController.currentDestination?.route != target) {
+                            navController.navigate(target) { launchSingleTop = true }
+                        }
+                        pendingRoute = null
+                    }
                     NavHost(
                         navController = navController,
                         startDestination = startRoute,
@@ -139,14 +174,16 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent, isInitialLaunch = false)
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
-        if (intent == null) return
-        val requestedRoute = intent.getStringExtra("route")
-        if (!requestedRoute.isNullOrBlank()) {
-            startRoute = requestedRoute
+    private fun handleIncomingIntent(intent: Intent?, isInitialLaunch: Boolean) {
+        if (intent == null || !allowExternalIntentNavigation) return
+
+        val requestedRoute = sanitizeExternalRoute(intent.getStringExtra("route"))
+        if (requestedRoute != null) {
+            if (isInitialLaunch) startRoute = requestedRoute else pendingRoute = requestedRoute
         }
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -158,7 +195,7 @@ open class MainActivity : ComponentActivity() {
                 }
                 if (uri != null) {
                     viewModel.addSharedIntakeUris(listOf(uri))
-                    startRoute = Routes.STUDIO
+                    if (isInitialLaunch) startRoute = Routes.STUDIO else pendingRoute = Routes.STUDIO
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
@@ -170,21 +207,61 @@ open class MainActivity : ComponentActivity() {
                 }
                 if (!uris.isNullOrEmpty()) {
                     viewModel.addSharedIntakeUris(uris)
-                    startRoute = Routes.STUDIO
+                    if (isInitialLaunch) startRoute = Routes.STUDIO else pendingRoute = Routes.STUDIO
                 }
             }
             Intent.ACTION_VIEW -> {
-                val uri = intent.data
-                if (uri != null && uri.toString().endsWith(".json", ignoreCase = true)) {
-                    runCatching {
-                        contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull()?.let { json ->
-                        viewModel.importRecipeJson(json)
+                val uri = intent.data ?: return
+                lifecycleScope.launch {
+                    val importResult = withContext(Dispatchers.IO) {
+                        val displayName = resolveDisplayName(uri) ?: uri.lastPathSegment.orEmpty()
+                        val lowerName = displayName.lowercase()
+                        val mime = contentResolver.getType(uri).orEmpty().lowercase()
+                        val maxBytes = if (lowerName.endsWith(".agentcam.zip")) {
+                            MAX_PLUGIN_ZIP_BYTES
+                        } else {
+                            MAX_JSON_OR_CUBE_BYTES
+                        }
+                        val bytes = readUriBytesBounded(contentResolver, uri, maxBytes) ?: return@withContext null
+                        Triple(displayName, mime, bytes)
+                    } ?: return@launch
+
+                    val (name, mime, bytes) = importResult
+                    val lower = name.lowercase()
+                    when {
+                        lower.endsWith(".agentcam.zip") -> viewModel.importPluginPackZip(bytes)
+                        lower.endsWith(".cube") -> viewModel.importCubeLutBytes(name, bytes)
+                        lower.endsWith(".json") || mime.contains("json") -> {
+                            viewModel.importRecipeJson(bytes.toString(Charsets.UTF_8))
+                        }
                     }
                 }
             }
         }
     }
+
+    private fun resolveDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    private fun readUriBytesBounded(resolver: ContentResolver, uri: Uri, maxBytes: Int): ByteArray? =
+        runCatching {
+            resolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > maxBytes) return@use null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        }.getOrNull()
 
     override fun onResume() {
         super.onResume()
@@ -203,7 +280,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (!viewModel.settings.value.hardwareShutterAndVolumeKeys) {
+        if (activeRoute != Routes.CAMERA || !viewModel.settings.value.hardwareShutterAndVolumeKeys) {
             return super.onKeyDown(keyCode, event)
         }
         return when (keyCode) {
@@ -222,7 +299,10 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_FOCUS && viewModel.settings.value.hardwareShutterAndVolumeKeys) {
+        if (activeRoute == Routes.CAMERA &&
+            keyCode == KeyEvent.KEYCODE_FOCUS &&
+            viewModel.settings.value.hardwareShutterAndVolumeKeys
+        ) {
             viewModel.onPhysicalHalfPress(false)
             return true
         }

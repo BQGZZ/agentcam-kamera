@@ -254,6 +254,12 @@ class KameraGlRenderer(
     private var analysisFbo = 0
     private var analysisTex = 0
     private var analysisPixelBuffer: ByteBuffer? = null
+    private var analysisRawBytes: ByteArray? = null
+    private var analysisFlippedBytes: ByteArray? = null
+
+    // Cached look configs so EGL context loss / Activity resume re-uploads textures automatically
+    private var currentLutConfig: LutConfig? = null
+    private var currentGridConfigs: List<GridLookCellConfig> = emptyList()
 
     // Unified pipeline state
     @Volatile
@@ -369,7 +375,20 @@ class KameraGlRenderer(
         )
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, 0)
 
+        // Reset texture handles invalidated when a prior EGL context was torn down
+        lutTextureId = 0
+        hasLut = false
+        gridCells.clear()
+        loggedDrawError = false
+
         initAnalysisFbo()
+
+        currentLutConfig?.let { cached ->
+            updateLut(cached, pipelineState.intensity)
+        }
+        if (liveGridEnabled && currentGridConfigs.isNotEmpty()) {
+            updateLiveGrid(true, currentGridConfigs)
+        }
 
         val st = SurfaceTexture(oesTextureId).apply {
             setDefaultBufferSize(bufferWidth, bufferHeight)
@@ -402,7 +421,10 @@ class KameraGlRenderer(
         )
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        analysisPixelBuffer = ByteBuffer.allocateDirect(ANALYSIS_W * ANALYSIS_H * 4).order(ByteOrder.nativeOrder())
+        val byteCount = ANALYSIS_W * ANALYSIS_H * 4
+        analysisPixelBuffer = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+        analysisRawBytes = ByteArray(byteCount)
+        analysisFlippedBytes = ByteArray(byteCount)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -578,11 +600,11 @@ class KameraGlRenderer(
         GLES30.glReadPixels(0, 0, ANALYSIS_W, ANALYSIS_H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
-        // Flip vertically (GL bottom-left origin -> Android top-left Bitmap)
+        // Flip vertically (GL bottom-left origin -> Android top-left Bitmap) reusing pre-allocated buffers
         val stride = ANALYSIS_W * 4
-        val flipped = ByteArray(ANALYSIS_W * ANALYSIS_H * 4)
+        val raw = analysisRawBytes ?: ByteArray(stride * ANALYSIS_H).also { analysisRawBytes = it }
+        val flipped = analysisFlippedBytes ?: ByteArray(stride * ANALYSIS_H).also { analysisFlippedBytes = it }
         buf.rewind()
-        val raw = ByteArray(flipped.size)
         buf.get(raw)
         for (y in 0 until ANALYSIS_H) {
             System.arraycopy(raw, y * stride, flipped, (ANALYSIS_H - 1 - y) * stride, stride)
@@ -609,11 +631,13 @@ class KameraGlRenderer(
     }
 
     fun updateLut(lutConfig: LutConfig?, intensity: Float) {
+        currentLutConfig = lutConfig
         pipelineState = pipelineState.copy(intensity = intensity.coerceIn(0f, 1f))
         if (lutConfig == null || !lutConfig.isValid()) {
             hasLut = false
             return
         }
+        if (program == 0) return
         if (lutTextureId == 0) {
             val ids = IntArray(1)
             GLES30.glGenTextures(1, ids, 0)
@@ -633,9 +657,10 @@ class KameraGlRenderer(
         }
         gridCells.clear()
         liveGridEnabled = enabled && cells.isNotEmpty()
-        if (!liveGridEnabled) return
+        currentGridConfigs = if (liveGridEnabled) cells.take(6) else emptyList()
+        if (!liveGridEnabled || program == 0) return
 
-        for (cell in cells.take(6)) {
+        for (cell in currentGridConfigs) {
             val lut = cell.lutConfig
             if (lut != null && lut.isValid()) {
                 val ids = IntArray(1)

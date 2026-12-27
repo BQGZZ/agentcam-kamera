@@ -15,6 +15,7 @@
 namespace {
 
 inline float clampf(float v, float lo, float hi) {
+    if (!std::isfinite(v)) return lo;
     return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
 
@@ -224,6 +225,7 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_developRawToArgbNative(
     jboolean usePbrNeutral,
     jint denoiseLevel,
     jboolean applyOpticalFix,
+    jboolean allowDeadCornerCrop,
     jfloatArray lensDistortionArr,
     jfloatArray lensIntrinsicArr,
     jint preW,
@@ -237,6 +239,11 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_developRawToArgbNative(
 ) {
     if (!rawDataBuffer || !ccmArr || !cameraWhiteArr || !outDimsArr) return nullptr;
     if (srcW < 4 || srcH < 4 || cropW < 4 || cropH < 4) return nullptr;
+    if (cropL < 0 || cropT < 0 ||
+        static_cast<int64_t>(cropL) + cropW > srcW ||
+        static_cast<int64_t>(cropT) + cropH > srcH) {
+        return nullptr;
+    }
     if (env->GetArrayLength(ccmArr) < 9 || env->GetArrayLength(cameraWhiteArr) < 3 ||
         env->GetArrayLength(outDimsArr) < 2) {
         return nullptr;
@@ -483,10 +490,10 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_developRawToArgbNative(
         linRgb.swap(cleanLin);
     }
 
-    // Stage 4: Symmetric 4-Diagonal Optical Image-Circle Dead-Corner Guard
+    // Stage 4: Symmetric 4-Diagonal Optical Image-Circle Dead-Corner Guard (ultra-wide only)
     bool croppedOpticalCircle = false;
     float appliedCropScale = 1.0f;
-    if (applyOpticalFix && outW >= 64 && outH >= 64) {
+    if (applyOpticalFix && allowDeadCornerCrop && outW >= 64 && outH >= 64) {
         constexpr int NUM_STEPS = 26;  // t = 0.48 .. 0.98 step 0.02
         const float cx = outW * 0.5f;
         const float cy = outH * 0.5f;
@@ -611,6 +618,8 @@ Java_fam_agentcam_kamera_raw_RawDemosaicProcessor_developRawToArgbNative(
         cbBuf[i] = -0.114572f * r - 0.385428f * g + 0.500000f * b;
         crBuf[i] =  0.500000f * r - 0.454153f * g - 0.045847f * b;
     }
+    // Release linear RGB working buffer (~70 MB at 2800px) before Stage 6 allocates denoise buffers.
+    std::vector<float>().swap(linRgb);
 
     // Stage 6: NoiseProfile + ISO-Calibrated Separable Cross-Bilateral Denoise + Noise-Cored Micro-Sharpen
     if (denoiseLevel > 0 && outW >= 8 && outH >= 8) {

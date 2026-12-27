@@ -5,6 +5,8 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.location.Location
 import android.net.Uri
 import android.os.Build
@@ -20,6 +22,24 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
+
+/**
+ * Lightweight EXIF metadata preserved when writing developed sRGB JPGs via Scoped Storage.
+ */
+data class CaptureExifMetadata(
+    val make: String? = null,
+    val model: String? = null,
+    val dateTakenMs: Long = System.currentTimeMillis(),
+    val focalLengthMm: Float? = null,
+    val equivalentFocal35Mm: Int? = null,
+    val fNumber: Float? = null,
+    val exposureTimeSec: Double? = null,
+    val iso: Int? = null,
+    val location: Location? = null,
+    val software: String = "AgentKamera",
+)
 
 /**
  * Stacked capture card grouping a photo's sRGB JPG and companion DNG negative as one UI unit
@@ -53,10 +73,12 @@ data class StackedCaptureItem(
 object ScopedMediaCaptureStore {
     private const val TAG = "ScopedMediaCaptureStore"
     private const val RELATIVE_DIR = "Pictures/Kamera"
+    private val stemSequence = AtomicInteger(0)
 
     fun newCaptureStem(nowMs: Long = System.currentTimeMillis()): String {
         val sdf = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
-        return "KAM_${sdf.format(Date(nowMs))}"
+        val seq = (stemSequence.getAndIncrement() and 0x3FF).toString().padStart(3, '0')
+        return "KAM_${sdf.format(Date(nowMs))}_$seq"
     }
 
     suspend fun saveJpegBytesAtomically(
@@ -93,17 +115,66 @@ object ScopedMediaCaptureStore {
         bitmap: Bitmap,
         quality: Int = 95,
         location: Location? = null,
+        exifMetadata: CaptureExifMetadata? = null,
+        enforceSrgb: Boolean = true,
     ): Uri? = withContext(Dispatchers.IO) {
         val tempFile = File(context.cacheDir, "export_${stem}_${System.nanoTime()}.jpg")
+        val srgbBitmap = if (enforceSrgb && bitmap.colorSpace != null &&
+            bitmap.colorSpace != ColorSpace.get(ColorSpace.Named.SRGB)
+        ) {
+            runCatching {
+                Bitmap.createBitmap(
+                    bitmap.width,
+                    bitmap.height,
+                    Bitmap.Config.ARGB_8888,
+                    true,
+                    ColorSpace.get(ColorSpace.Named.SRGB),
+                ).also { dst ->
+                    Canvas(dst).drawBitmap(bitmap, 0f, 0f, null)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val toCompress = srgbBitmap ?: bitmap
         try {
             tempFile.outputStream().use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(75, 100), out)
+                toCompress.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(75, 100), out)
                 out.flush()
             }
-            if (location != null) {
+            val effectiveLoc = exifMetadata?.location ?: location
+            if (exifMetadata != null || effectiveLoc != null) {
                 runCatching {
                     val exif = ExifInterface(tempFile.absolutePath)
-                    exif.setGpsInfo(location)
+                    exifMetadata?.let { meta ->
+                        if (!meta.make.isNullOrBlank()) exif.setAttribute(ExifInterface.TAG_MAKE, meta.make)
+                        if (!meta.model.isNullOrBlank()) exif.setAttribute(ExifInterface.TAG_MODEL, meta.model)
+                        if (meta.software.isNotBlank()) exif.setAttribute(ExifInterface.TAG_SOFTWARE, meta.software)
+                        val exifDate = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+                            .format(Date(meta.dateTakenMs))
+                        exif.setAttribute(ExifInterface.TAG_DATETIME, exifDate)
+                        exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, exifDate)
+                        exif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, exifDate)
+                        meta.focalLengthMm?.takeIf { it.isFinite() && it > 0f }?.let { fl ->
+                            exif.setAttribute(
+                                ExifInterface.TAG_FOCAL_LENGTH,
+                                "${(fl * 100f).roundToInt()}/100",
+                            )
+                        }
+                        meta.equivalentFocal35Mm?.takeIf { it > 0 }?.let { eq ->
+                            exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, eq.toString())
+                        }
+                        meta.fNumber?.takeIf { it.isFinite() && it > 0f }?.let { fn ->
+                            exif.setAttribute(ExifInterface.TAG_F_NUMBER, "${(fn * 100f).roundToInt()}/100")
+                        }
+                        meta.exposureTimeSec?.takeIf { it.isFinite() && it > 0.0 }?.let { et ->
+                            exif.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, et.toString())
+                        }
+                        meta.iso?.takeIf { it > 0 }?.let { isoVal ->
+                            exif.setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, isoVal.toString())
+                        }
+                    }
+                    effectiveLoc?.let { exif.setGpsInfo(it) }
                     exif.saveAttributes()
                 }
             }
@@ -114,6 +185,7 @@ object ScopedMediaCaptureStore {
                 mimeType = "image/jpeg",
             )
         } finally {
+            srgbBitmap?.recycle()
             runCatching { tempFile.delete() }
         }
     }
@@ -237,7 +309,8 @@ object ScopedMediaCaptureStore {
     suspend fun stageDngToCache(context: Context, dngUri: Uri): File? = withContext(Dispatchers.IO) {
         try {
             val cacheDir = File(context.cacheDir, "dng_stage").apply { mkdirs() }
-            val outFile = File(cacheDir, "stage_${System.currentTimeMillis()}.dng")
+            val seq = stemSequence.getAndIncrement() and 0x3FF
+            val outFile = File(cacheDir, "stage_${System.currentTimeMillis()}_$seq.dng")
             context.contentResolver.openInputStream(dngUri)?.use { input ->
                 outFile.outputStream().use { output -> input.copyTo(output) }
             } ?: return@withContext null
@@ -246,5 +319,19 @@ object ScopedMediaCaptureStore {
             Log.e(TAG, "Failed staging DNG URI to cache", t)
             null
         }
+    }
+
+    /** Deletes leftover temporary staged DNG copies older than [maxAgeMs] from cacheDir/dng_stage. */
+    fun sweepStaleDngStageCache(context: Context, maxAgeMs: Long = 10L * 60L * 1000L): Int {
+        val dir = File(context.cacheDir, "dng_stage")
+        if (!dir.isDirectory) return 0
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        var removed = 0
+        dir.listFiles().orEmpty().forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff && file.delete()) {
+                removed++
+            }
+        }
+        return removed
     }
 }

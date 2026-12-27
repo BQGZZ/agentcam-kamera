@@ -38,7 +38,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,6 +63,7 @@ import fam.agentcam.kamera.core.capture.SessionEntity
 import fam.agentcam.kamera.core.capture.StackedCaptureItem
 import fam.agentcam.kamera.core.color.CuratedLookCatalog
 import fam.agentcam.kamera.core.color.LookDescriptor
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -84,7 +87,7 @@ fun StudioScreen(
     onLoadSessionCaptures: suspend (String) -> List<CaptureEntity>,
     onPreviewRedevelop: suspend (stem: String, dngUri: Uri?, jpgUri: Uri?, lookId: String?, intensity: Float) -> Bitmap?,
     onExportRedeveloped: suspend (stem: String, dngUri: Uri?, jpgUri: Uri?, lookId: String?, intensity: Float) -> Uri?,
-    onExportBrightSocialCopy: suspend (stem: String, sourceUri: Uri) -> Uri?,
+    onExportBrightSocialCopy: suspend (stem: String, dngUri: Uri?, jpgUri: Uri?, overrideUri: Uri?) -> Uri?,
     onShareUri: (Uri) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -96,11 +99,40 @@ fun StudioScreen(
     var selectedSharedUri by remember { mutableStateOf<Uri?>(null) }
 
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
     var selectedLookId by remember { mutableStateOf<String?>(null) }
     var selectedIntensity by remember { mutableFloatStateOf(1f) }
     var isWorking by remember { mutableStateOf(false) }
     var lastExportedUri by remember { mutableStateOf<Uri?>(null) }
     var localBanner by remember { mutableStateOf<String?>(null) }
+
+    val isInDetail = activeSession != null || selectedFallbackItem != null || selectedSharedUri != null
+
+    val exitDetail = {
+        previewJob?.cancel()
+        previewJob = null
+        activeSession = null
+        sessionCaptures = emptyList()
+        selectedCapture = null
+        selectedFallbackItem = null
+        selectedSharedUri = null
+        previewBitmap = null
+        lastExportedUri = null
+        localBanner = null
+        isWorking = false
+    }
+
+    BackHandler(enabled = isInDetail) {
+        exitDetail()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            previewJob?.cancel()
+            previewJob = null
+            previewBitmap = null
+        }
+    }
 
     LaunchedEffect(Unit) {
         onRefresh()
@@ -108,17 +140,16 @@ fun StudioScreen(
 
     LaunchedEffect(activeSession?.sessionId) {
         val session = activeSession ?: return@LaunchedEffect
+        previewJob?.cancel()
+        previewJob = null
         val list = onLoadSessionCaptures(session.sessionId)
         sessionCaptures = list
         selectedCapture = list.firstOrNull { it.isSessionBest } ?: list.firstOrNull()
-        previewBitmap?.recycle()
         previewBitmap = null
         selectedLookId = selectedCapture?.activeLookId
         selectedIntensity = selectedCapture?.lookIntensity ?: 1f
         lastExportedUri = null
     }
-
-    val isInDetail = activeSession != null || selectedFallbackItem != null || selectedSharedUri != null
 
     Scaffold(
         topBar = {
@@ -136,19 +167,7 @@ fun StudioScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = {
-                            if (isInDetail) {
-                                activeSession = null
-                                sessionCaptures = emptyList()
-                                selectedCapture = null
-                                selectedFallbackItem = null
-                                selectedSharedUri = null
-                                previewBitmap?.recycle()
-                                previewBitmap = null
-                                lastExportedUri = null
-                                localBanner = null
-                            } else {
-                                onBack()
-                            }
+                            if (isInDetail) exitDetail() else onBack()
                         }
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -242,12 +261,14 @@ fun StudioScreen(
                                                 RoundedCornerShape(8.dp),
                                             )
                                             .clickable {
+                                                previewJob?.cancel()
+                                                previewJob = null
                                                 selectedCapture = cap
-                                                previewBitmap?.recycle()
                                                 previewBitmap = null
                                                 selectedLookId = cap.activeLookId
                                                 selectedIntensity = cap.lookIntensity
                                                 lastExportedUri = null
+                                                isWorking = false
                                             },
                                     ) {
                                         AsyncImage(
@@ -290,12 +311,15 @@ fun StudioScreen(
                                     selected = selectedLookId == null,
                                     onClick = {
                                         selectedLookId = null
-                                        scope.launch {
+                                        previewJob?.cancel()
+                                        previewJob = scope.launch {
                                             isWorking = true
-                                            val bmp = onPreviewRedevelop(activeStem, activeDngUri, activeJpgUri, null, selectedIntensity)
-                                            previewBitmap?.recycle()
-                                            previewBitmap = bmp
-                                            isWorking = false
+                                            try {
+                                                val bmp = onPreviewRedevelop(activeStem, activeDngUri, activeJpgUri, null, selectedIntensity)
+                                                previewBitmap = bmp
+                                            } finally {
+                                                isWorking = false
+                                            }
                                         }
                                     },
                                 )
@@ -306,12 +330,15 @@ fun StudioScreen(
                                     selected = selectedLookId == look.id,
                                     onClick = {
                                         selectedLookId = look.id
-                                        scope.launch {
+                                        previewJob?.cancel()
+                                        previewJob = scope.launch {
                                             isWorking = true
-                                            val bmp = onPreviewRedevelop(activeStem, activeDngUri, activeJpgUri, look.id, selectedIntensity)
-                                            previewBitmap?.recycle()
-                                            previewBitmap = bmp
-                                            isWorking = false
+                                            try {
+                                                val bmp = onPreviewRedevelop(activeStem, activeDngUri, activeJpgUri, look.id, selectedIntensity)
+                                                previewBitmap = bmp
+                                            } finally {
+                                                isWorking = false
+                                            }
                                         }
                                     },
                                 )
@@ -328,12 +355,15 @@ fun StudioScreen(
                                     value = selectedIntensity,
                                     onValueChange = { selectedIntensity = it },
                                     onValueChangeFinished = {
-                                        scope.launch {
+                                        previewJob?.cancel()
+                                        previewJob = scope.launch {
                                             isWorking = true
-                                            val bmp = onPreviewRedevelop(activeStem, activeDngUri, activeJpgUri, selectedLookId, selectedIntensity)
-                                            previewBitmap?.recycle()
-                                            previewBitmap = bmp
-                                            isWorking = false
+                                            try {
+                                                val bmp = onPreviewRedevelop(activeStem, activeDngUri, activeJpgUri, selectedLookId, selectedIntensity)
+                                                previewBitmap = bmp
+                                            } finally {
+                                                isWorking = false
+                                            }
                                         }
                                     },
                                     valueRange = 0f..1f,
@@ -353,10 +383,13 @@ fun StudioScreen(
                                 onClick = {
                                     scope.launch {
                                         isWorking = true
-                                        val uri = onExportRedeveloped(activeStem, activeDngUri, activeJpgUri, selectedLookId, selectedIntensity)
-                                        lastExportedUri = uri
-                                        localBanner = if (uri != null) "已无损导出新版本 JPG（原底片只读）" else "导出失败"
-                                        isWorking = false
+                                        try {
+                                            val uri = onExportRedeveloped(activeStem, activeDngUri, activeJpgUri, selectedLookId, selectedIntensity)
+                                            lastExportedUri = uri
+                                            localBanner = if (uri != null) "已无损导出新版本 JPG（原底片只读）" else "导出失败"
+                                        } finally {
+                                            isWorking = false
+                                        }
                                     }
                                 },
                                 enabled = !isWorking && (activeDngUri != null || activeJpgUri != null),
@@ -367,17 +400,24 @@ fun StudioScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    val src = lastExportedUri ?: activeJpgUri ?: activeDngUri ?: return@OutlinedButton
                                     scope.launch {
                                         isWorking = true
-                                        val brightUri = onExportBrightSocialCopy(activeStem, src)
-                                        if (brightUri != null) {
-                                            lastExportedUri = brightUri
-                                            localBanner = "已生成「1秒明亮社交分身」sRGB 副本"
-                                        } else {
-                                            localBanner = "明亮分身生成失败"
+                                        try {
+                                            val brightUri = onExportBrightSocialCopy(
+                                                activeStem,
+                                                activeDngUri,
+                                                activeJpgUri,
+                                                lastExportedUri,
+                                            )
+                                            if (brightUri != null) {
+                                                lastExportedUri = brightUri
+                                                localBanner = "已生成「1秒明亮社交分身」sRGB 副本"
+                                            } else {
+                                                localBanner = "明亮分身生成失败"
+                                            }
+                                        } finally {
+                                            isWorking = false
                                         }
-                                        isWorking = false
                                     }
                                 },
                                 enabled = !isWorking && (activeJpgUri != null || activeDngUri != null),

@@ -1,6 +1,7 @@
 package fam.agentcam.kamera.core.settings
 
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 
 enum class HardwareProfileSlot(val id: String, val labelZh: String, val isUserWritable: Boolean) {
     DEFAULT("default", "默认", false),
@@ -25,26 +26,26 @@ enum class MeteringHint {
  * so honest color choice stays 100% independent of optical/exposure setup.
  */
 data class HardwareProfile(
-    val id: String,
-    val labelZh: String,
-    val subtitleZh: String,
-    val isUserSlot: Boolean = false,
-    val isPopulated: Boolean = true,
+    @SerializedName("id") val id: String,
+    @SerializedName("labelZh") val labelZh: String,
+    @SerializedName("subtitleZh") val subtitleZh: String,
+    @SerializedName("isUserSlot") val isUserSlot: Boolean = false,
+    @SerializedName("isPopulated") val isPopulated: Boolean = true,
     /** Target unified zoom ratio (main rear sensor = 1.0x, e.g. 35mm on Nubia Z70U). Null = keep current. */
-    val targetUnifiedZoom: Float? = null,
+    @SerializedName("targetUnifiedZoom") val targetUnifiedZoom: Float? = null,
     /** Target physical aperture (e.g. f/1.59, f/2.0, f/2.8, f/4.0 on Z70U 35mm). Null = auto. */
-    val targetAperture: Float? = null,
+    @SerializedName("targetAperture") val targetAperture: Float? = null,
     /** Minimum safe shutter speed in nanoseconds (e.g., 1/125s = 8_000_000L). Null = no floor. */
-    val shutterFloorNs: Long? = null,
+    @SerializedName("shutterFloorNs") val shutterFloorNs: Long? = null,
     /** Exposure compensation bias in EV stops (e.g., -0.3f for night highlight preservation). */
-    val exposureBiasEv: Float = 0f,
+    @SerializedName("exposureBiasEv") val exposureBiasEv: Float = 0f,
     /** Optional fixed ISO (null = auto ISO). */
-    val manualIso: Int? = null,
+    @SerializedName("manualIso") val manualIso: Int? = null,
     /** Optional fixed shutter speed in ns (null = auto shutter). */
-    val manualShutterNs: Long? = null,
+    @SerializedName("manualShutterNs") val manualShutterNs: Long? = null,
     /** Optional fixed white balance in Kelvin (null = auto WB). */
-    val manualWbKelvin: Int? = null,
-    val meteringHint: MeteringHint = MeteringHint.MATRIX,
+    @SerializedName("manualWbKelvin") val manualWbKelvin: Int? = null,
+    @SerializedName("meteringHint") val meteringHint: MeteringHint = MeteringHint.MATRIX,
 ) {
     companion object {
         private val gson = Gson()
