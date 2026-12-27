@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 AgentKamera Contributors
+# SPDX-License-Identifier: Apache-2.0
+version = 1
+SPDX-PackageName = "AgentKamera"
+SPDX-PackageDownloadLocation = "https://github.com/agentcam/kamera"
+
+[[annotations]]
+path = ["app/src/main/java/**", "app/src/test/java/**", "app/src/main/res/**", "*.kts", "gradle/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AgentKamera Contributors & Upstream PhotonCamera Contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["app/src/main/cpp/*.cpp", "app/src/main/cpp/*.h", "app/src/main/cpp/CMakeLists.txt"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AgentKamera Contributors & Upstream PhotonCamera Contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "app/src/main/cpp/libjpeg-turbo/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The libjpeg-turbo Project"
+SPDX-License-Identifier = "BSD-3-Clause AND IJG AND Zlib"
+
+[[annotations]]
+path = "app/src/main/cpp/libultrahdr/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The Android Open Source Project"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "app/src/main/cpp/dcp/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Adobe Systems Incorporated"
+SPDX-License-Identifier = "LicenseRef-Adobe-DNG-SDK"
+
+[[annotations]]
+path = "app/src/main/assets/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AgentKamera Contributors"
+SPDX-License-Identifier = "Apache-2.0"
