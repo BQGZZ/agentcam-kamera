@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,20 +52,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
-import com.hinnka.mycamera.camera.CameraInfo
 import com.hinnka.mycamera.camera.CameraState
 import com.hinnka.mycamera.camera.GridStyle
-import com.hinnka.mycamera.camera.LensType
+import com.hinnka.mycamera.camera.UnifiedFocalAnchor
+import com.hinnka.mycamera.camera.UnifiedZoomCoordinator
 import com.hinnka.mycamera.settings.KameraMode
 import com.hinnka.mycamera.viewmodel.KameraViewModel
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Two-layer decoupled Camera Screen:
- *  - Layer 1: Fixed zero-copy KameraGlViewfinder + tap-to-focus gesture host.
+ *  - Layer 1: Fixed zero-copy KameraGlViewfinder + tap-to-focus & pinch-to-zoom gesture host.
  *  - Layer 2: Swappable Jetpack Compose UI shell (Snap/Director, 3-toggle quick drawer,
- *             lightweight rule-of-thirds + single-row readout bar, Original/LUT quick strip).
+ *             unified continuous focal rail, rule-of-thirds + single-row readout bar, Original/LUT strip).
  */
 @Composable
 fun CameraScreen(
@@ -80,6 +82,17 @@ fun CameraScreen(
     var quickDrawerOpen by remember { mutableStateOf(false) }
     var viewfinderRef by remember { mutableStateOf<KameraGlViewfinder?>(null) }
 
+    val latestZoom by rememberUpdatedState(uiState.unifiedZoomRatio)
+    val latestMinZoom by rememberUpdatedState(uiState.unifiedZoomMin)
+    val latestMaxZoom by rememberUpdatedState(uiState.unifiedZoomMax)
+
+    LaunchedEffect(cameraState.currentPreviewSize) {
+        val sz = cameraState.currentPreviewSize
+        if (sz.width > 0 && sz.height > 0) {
+            viewfinderRef?.setPreviewBufferSize(sz.width, sz.height)
+        }
+    }
+
     LaunchedEffect(uiState.activeLutConfig) {
         viewfinderRef?.setLut(uiState.activeLutConfig, if (uiState.activeLutConfig != null) 1f else 0f)
     }
@@ -92,9 +105,6 @@ fun CameraScreen(
     }
 
     val uiAlpha = if (uiState.nightStealthMode) 0.38f else 1f
-    val backCameras = remember(cameraState.availableCameras) {
-        cameraState.availableCameras.filter { it.lensType != LensType.FRONT }
-    }
 
     Box(
         modifier = Modifier
@@ -108,6 +118,14 @@ fun CameraScreen(
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         viewModel.focusAt(offset.x, offset.y, size.width, size.height)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        if (abs(zoom - 1f) > 0.005f) {
+                            val next = (latestZoom * zoom).coerceIn(latestMinZoom, latestMaxZoom)
+                            viewModel.setUnifiedZoom(next, immediateSwitch = false)
+                        }
                     }
                 },
             factory = { ctx ->
@@ -229,17 +247,20 @@ fun CameraScreen(
                     }
                 }
 
-                // Single-row basic parameter readout bar (35mm / Shutter / ISO / EV)
+                // Single-row basic parameter readout bar (Focal / Shutter / ISO / EV / Save)
                 if (settings.showLiveParameterBar) {
                     Spacer(modifier = Modifier.height(8.dp))
                     SingleRowParameterBar(
                         state = cameraState,
+                        equivalentFocalMm = uiState.equivalentFocalMm,
+                        unifiedZoomRatio = uiState.unifiedZoomRatio,
                         saveDng = settings.saveDng,
+                        pendingSaveCount = uiState.pendingSaveCount,
                         thermalThrottled = uiState.thermalThrottled,
                     )
                 }
 
-                // Positive / calm status cue (no numeric low-score nagging)
+                // Calm status cue
                 uiState.lastStatusBanner?.let { banner ->
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -255,7 +276,7 @@ fun CameraScreen(
                 }
             }
 
-            // Bottom area: Multi-lens focal bar + Original/LUT quick strip + Shutter dock
+            // Bottom area: Unified continuous focal rail + Original/LUT quick strip + Shutter dock
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -263,22 +284,40 @@ fun CameraScreen(
                     .padding(top = 10.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Multi-camera physical lens pills (e.g. Nubia Z70U 18mm / 35mm / 85mm)
-                if (backCameras.isNotEmpty()) {
+                // Unified continuous zoom rail (supports pinch-to-zoom + quick focal anchors)
+                if (uiState.focalAnchors.isNotEmpty()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        backCameras.forEach { cam ->
-                            val selected = cam.cameraId == cameraState.currentCameraId
-                            LensPill(
-                                camera = cam,
-                                selected = selected,
-                                onClick = { viewModel.switchToCamera(cam) },
+                        val activeAnchor = uiState.focalAnchors.minByOrNull {
+                            abs(it.unifiedZoom - uiState.unifiedZoomRatio)
+                        }
+                        uiState.focalAnchors.forEach { anchor ->
+                            val isSelected = anchor == activeAnchor &&
+                                abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) < 0.25f
+                            UnifiedFocalPill(
+                                anchor = anchor,
+                                selected = isSelected,
+                                liveZoomLabel = if (isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
+                                    uiState.equivalentFocalMm?.let { "${it}mm" }
+                                        ?: UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true)
+                                },
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${uiState.zoomStrategy.labelZh} · 双指捏合连续变焦 (${UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)})",
+                        color = Color.White.copy(alpha = 0.52f),
+                        fontSize = 10.sp,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 // Bottom Original (no-filter) / LUT quick-switch strip
@@ -352,7 +391,7 @@ fun CameraScreen(
                         }
                     }
 
-                    // Shutter button (ready glow when Director / half-press active)
+                    // Shutter button: only pulses briefly during hardware capture (never freezes during IO save)
                     val ringColor = if (uiState.mode == KameraMode.DIRECTOR || uiState.directorHalfPressBorrowed) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -365,8 +404,8 @@ fun CameraScreen(
                             .border(3.dp, ringColor, CircleShape)
                             .padding(6.dp)
                             .clip(CircleShape)
-                            .background(if (uiState.isSaving) ringColor.copy(alpha = 0.5f) else Color.White)
-                            .clickable(enabled = !uiState.isSaving) { viewModel.capturePhoto() },
+                            .background(if (uiState.isShutterBusy) ringColor.copy(alpha = 0.45f) else Color.White)
+                            .clickable(enabled = !uiState.isShutterBusy) { viewModel.capturePhoto() },
                     )
 
                     // Switch front/rear camera
@@ -446,11 +485,14 @@ private fun LiveToggleChip(
 @Composable
 private fun SingleRowParameterBar(
     state: CameraState,
+    equivalentFocalMm: Int?,
+    unifiedZoomRatio: Float,
     saveDng: Boolean,
+    pendingSaveCount: Int,
     thermalThrottled: Boolean,
 ) {
-    val focalMm = state.getCurrentCameraInfo()?.focalLength35mmEquivalent?.takeIf { it > 0 }
-        ?.let { "${it}mm" } ?: "${String.format(Locale.US, "%.1f", state.zoomRatio)}x"
+    val focalText = equivalentFocalMm?.let { "${it}mm" }
+        ?: UnifiedZoomCoordinator.formatZoomLabel(unifiedZoomRatio)
     val shutterText = formatShutter(state.shutterSpeed)
     val isoVal = state.iso
     val evText = String.format(Locale.US, "%+.1f EV", state.exposureCompensation * state.getExposureCompensationStep())
@@ -464,13 +506,17 @@ private fun SingleRowParameterBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(focalMm, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(focalText, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Text(shutterText, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
         Text("ISO $isoVal", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
         Text(evText, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
         Text(
             text = buildString {
-                append(if (saveDng) "DNG+JPG" else "JPG")
+                if (pendingSaveCount > 0) {
+                    append("存图中($pendingSaveCount)")
+                } else {
+                    append(if (saveDng) "DNG+JPG" else "JPG")
+                }
                 if (thermalThrottled) append(" • 温控")
             },
             color = if (thermalThrottled) Color(0xFFFFC107) else MaterialTheme.colorScheme.primary,
@@ -481,13 +527,12 @@ private fun SingleRowParameterBar(
 }
 
 @Composable
-private fun LensPill(
-    camera: CameraInfo,
+private fun UnifiedFocalPill(
+    anchor: UnifiedFocalAnchor,
     selected: Boolean,
+    liveZoomLabel: String?,
     onClick: () -> Unit,
 ) {
-    val label = camera.focalLength35mmEquivalent.takeIf { it > 0 }?.let { "${it}mm" }
-        ?: "${(camera.intrinsicZoomRatio * 10f).roundToInt() / 10f}x"
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
@@ -496,10 +541,10 @@ private fun LensPill(
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
-            text = label,
-            color = if (selected) Color.Black else Color.White,
+            text = liveZoomLabel ?: anchor.label,
+            color = if (selected) Color.Black else Color.White.copy(alpha = if (anchor.isOpticalNative) 1f else 0.72f),
             fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (selected || anchor.isOpticalNative) FontWeight.Bold else FontWeight.Normal,
         )
     }
 }

@@ -130,9 +130,9 @@ class RawDemosaicProcessor private constructor() {
                         )
                     }
 
-                    val sr = (linearToSrgb(mapped[0]) * 255f + 0.5f).toInt().coerceIn(0, 255)
-                    val sg = (linearToSrgb(mapped[1]) * 255f + 0.5f).toInt().coerceIn(0, 255)
-                    val sb = (linearToSrgb(mapped[2]) * 255f + 0.5f).toInt().coerceIn(0, 255)
+                    val sr = linearToSrgbByte(mapped[0])
+                    val sg = linearToSrgbByte(mapped[1])
+                    val sb = linearToSrgbByte(mapped[2])
                     pixels[outRow + ox] = Color.rgb(sr, sg, sb)
                 }
             }
@@ -149,17 +149,23 @@ class RawDemosaicProcessor private constructor() {
         }
     }
 
-    private fun linearToSrgb(c: Float): Float {
-        val v = c.coerceIn(0f, 1f)
-        return if (v <= 0.0031308f) {
-            12.92f * v
-        } else {
-            1.055f * v.toDouble().pow(1.0 / 2.4).toFloat() - 0.055f
-        }
+    private fun linearToSrgbByte(c: Float): Int {
+        val idx = (c.coerceIn(0f, 1f) * (SRGB_LUT_SIZE - 1) + 0.5f).toInt()
+        return SRGB_LUT[idx].toInt() and 0xFF
     }
 
     companion object {
         private const val TAG = "RawDemosaicProcessor"
+        private const val SRGB_LUT_SIZE = 4096
+        private val SRGB_LUT: ByteArray = ByteArray(SRGB_LUT_SIZE) { i ->
+            val v = i.toDouble() / (SRGB_LUT_SIZE - 1)
+            val srgb = if (v <= 0.0031308) {
+                12.92 * v
+            } else {
+                1.055 * v.pow(1.0 / 2.4) - 0.055
+            }
+            (srgb * 255.0 + 0.5).toInt().coerceIn(0, 255).toByte()
+        }
 
         init {
             System.loadLibrary("my-native-lib")

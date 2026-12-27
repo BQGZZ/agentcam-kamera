@@ -8,6 +8,6 @@ enum class RawPreviewStream {
 
     companion object {
         val deviceDefault: RawPreviewStream
-            get() = AUTO
+            get() = YUV
     }
 }
