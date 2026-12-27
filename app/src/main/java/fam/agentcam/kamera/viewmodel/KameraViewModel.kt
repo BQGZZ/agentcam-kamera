@@ -71,6 +71,7 @@ import fam.agentcam.kamera.ml.DepthModelDownloadState
 import fam.agentcam.kamera.ml.DepthModelManager
 import fam.agentcam.kamera.ml.DepthOutputType
 import fam.agentcam.kamera.ml.SharedDepthEstimator
+import fam.agentcam.kamera.raw.OpticalLensGeometry
 import fam.agentcam.kamera.raw.RawDemosaicProcessor
 import fam.agentcam.kamera.raw.RawRenderingEngine
 import fam.agentcam.kamera.ui.camera.GridLookCellConfig
@@ -1373,6 +1374,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             val stagingDir = capturePipeline.stagingDirFor(stem)
             var stagedJpgFile: File? = null
             var stagedDngFile: File? = null
+            var capturedOpticalGeometry: OpticalLensGeometry? = null
             var savedJpgUri: Uri? = null
             var savedDngUri: Uri? = null
             var companionBitmap: Bitmap? = null
@@ -1402,6 +1404,16 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                                 val chars = frame.characteristics
                                 val result = frame.captureResult
                                 if (chars != null && result != null) {
+                                    OpticalLensGeometry.fromCamera2(chars, result)?.let { geom ->
+                                        capturedOpticalGeometry = geom
+                                        OpticalLensGeometry.saveSidecar(appContext, stem, geom)
+                                        PLog.i(
+                                            TAG,
+                                            "RAW optical meta [$stem]: pre=${geom.preCorrectionWidth}x${geom.preCorrectionHeight} " +
+                                                "active=[${geom.activeLeft},${geom.activeTop},${geom.activeRight},${geom.activeBottom}] " +
+                                                "hasDist=${geom.hasNonZeroDistortion()} hasInset=${geom.hasActiveCropInset()}"
+                                        )
+                                    }
                                     val dngFile = File(stagingDir, "$stem.dng")
                                     val exifOrientation = exifOrientationFromDegrees(frame.captureInfo.orientation)
                                     FileOutputStream(dngFile).use { out ->
@@ -1456,9 +1468,17 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 // Phase 3: Develop companion PBR Neutral bitmap from DNG if needed, bake WYSIWYG LUT/Recipe into JPG
-                if (companionBitmap == null && stagedDngFile != null) {
-                    companionBitmap = RawDemosaicProcessor.getInstance()
-                        .developDngToBitmap(stagedDngFile!!.absolutePath, RawRenderingEngine.PbrNeutral, 2048)
+                val dngToDevelop = stagedDngFile
+                if (companionBitmap == null && dngToDevelop != null) {
+                    val sNow = settings.value
+                    companionBitmap = RawDemosaicProcessor.getInstance().developDngToBitmap(
+                        filePath = dngToDevelop.absolutePath,
+                        engine = RawRenderingEngine.PbrNeutral,
+                        maxEdge = 2048,
+                        denoiseLevel = sNow.rawDenoiseLevel.levelCode,
+                        applyOpticalFix = sNow.ultraWideOpticalFixEnabled,
+                        opticalGeometry = capturedOpticalGeometry,
+                    )
                 }
 
                 var sharpness = 0f
@@ -1467,6 +1487,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                 var overallRank = 0f
 
                 val srcBmp = companionBitmap
+                val jpgToPublish = stagedJpgFile
                 if (srcBmp != null) {
                     // BlazeFace + Laplacian quality scoring for Studio Session best-frame auto-picking
                     val quality = scoreCapturedBitmapQuality(srcBmp)
@@ -1490,10 +1511,10 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     if (finalBmp !== srcBmp) finalBmp.recycle()
                     srcBmp.recycle()
-                } else if (stagedJpgFile != null) {
+                } else if (jpgToPublish != null) {
                     savedJpgUri = ScopedMediaCaptureStore.publishStagedFileAtomically(
                         context = appContext,
-                        stagedFile = stagedJpgFile!!,
+                        stagedFile = jpgToPublish,
                         displayName = "$stem.jpg",
                         mimeType = "image/jpeg",
                     )
@@ -1600,7 +1621,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         lookId: String?,
         intensity: Float,
     ): Bitmap? = withContext(Dispatchers.IO) {
-        val baseBitmap = decodeSourceBitmapForStudio(dngUri, jpgUri, maxEdge = 1600) ?: return@withContext null
+        val baseBitmap = decodeSourceBitmapForStudio(stem, dngUri, jpgUri, maxEdge = 1600) ?: return@withContext null
         val (lutTable, recipe) = resolveLookAndRecipe(lookId)
         val state = LiveColorPipelineState(
             activeLookId = lookId,
@@ -1619,7 +1640,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         lookId: String?,
         intensity: Float,
     ): Uri? = withContext(Dispatchers.IO) {
-        val baseBitmap = decodeSourceBitmapForStudio(dngUri, jpgUri, maxEdge = 2800) ?: return@withContext null
+        val baseBitmap = decodeSourceBitmapForStudio(stem, dngUri, jpgUri, maxEdge = 2800) ?: return@withContext null
         val (lutTable, recipe) = resolveLookAndRecipe(lookId)
         val state = LiveColorPipelineState(
             activeLookId = lookId,
@@ -1692,13 +1713,21 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         uri
     }
 
-    private suspend fun decodeSourceBitmapForStudio(dngUri: Uri?, jpgUri: Uri?, maxEdge: Int): Bitmap? {
+    private suspend fun decodeSourceBitmapForStudio(stem: String, dngUri: Uri?, jpgUri: Uri?, maxEdge: Int): Bitmap? {
         if (dngUri != null) {
             val staged = ScopedMediaCaptureStore.stageDngToCache(appContext, dngUri)
             if (staged != null) {
                 try {
-                    val dev = RawDemosaicProcessor.getInstance()
-                        .developDngToBitmap(staged.absolutePath, RawRenderingEngine.PbrNeutral, maxEdge)
+                    val sNow = settings.value
+                    val sidecar = OpticalLensGeometry.loadSidecar(appContext, stem)
+                    val dev = RawDemosaicProcessor.getInstance().developDngToBitmap(
+                        filePath = staged.absolutePath,
+                        engine = RawRenderingEngine.PbrNeutral,
+                        maxEdge = maxEdge,
+                        denoiseLevel = sNow.rawDenoiseLevel.levelCode,
+                        applyOpticalFix = sNow.ultraWideOpticalFixEnabled,
+                        opticalGeometry = sidecar,
+                    )
                     if (dev != null) return dev
                 } finally {
                     staged.delete()

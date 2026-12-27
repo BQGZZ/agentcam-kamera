@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,10 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,15 +51,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import fam.agentcam.kamera.BuildConfig
 import fam.agentcam.kamera.core.settings.KameraMode
+import fam.agentcam.kamera.core.settings.RawDenoiseLevel
+import fam.agentcam.kamera.ui.components.CameraInfoDialog
+import fam.agentcam.kamera.ui.components.LogViewerDialog
 import fam.agentcam.kamera.viewmodel.KameraViewModel
 import kotlin.math.roundToInt
 
 /**
- * Clean V4 Dual-Layer Settings (0.2.0):
+ * Clean V4 Dual-Layer Settings (0.2.1):
  *  - Hollow offline preset library removed (replaced by top-bar Hardware Profiles & C1/C2).
  *  - Normal tab: transparent 100% Offline badge + 4 zero-jargon daily switches.
  *  - Pro tab: 5 strictly orthogonal sections (UI, Capture, File, On-Device Agent incl. SAF
- *    Depth Model import, Lab) with max depth 2 and undo/reset support.
+ *    Depth Model import, Lab incl. offline Log Viewer & Camera Info dialogs).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,7 +73,10 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    val cameraState by viewModel.cameraState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showLogViewer by remember { mutableStateOf(false) }
+    var showCameraInfo by remember { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -255,6 +264,65 @@ fun SettingsScreen(
                         checked = settings.socialSrgbGuard,
                         onCheckedChange = { v -> viewModel.updateSettings { it.copy(socialSrgbGuard = v) } },
                     )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("RAW 软解降噪强度", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "基于 DNG NoiseProfile 的双边保边降噪（仅作用于成片 JPG 与工作室软解，DNG 底片保持原样）",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                RawDenoiseLevel.entries.forEach { level ->
+                                    val selected = settings.rawDenoiseLevel == level
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                viewModel.updateSettings { it.copy(rawDenoiseLevel = level) }
+                                            },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                        ) {
+                                            Text(
+                                                text = level.labelZh,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingSwitchRow(
+                        title = "超广角畸变与黑角自动矫正",
+                        subtitle = "结合 Camera2 Brown-Conrady 畸变参数与四角光学死角裁切保护",
+                        checked = settings.ultraWideOpticalFixEnabled,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(ultraWideOpticalFixEnabled = v) } },
+                    )
 
                     HorizontalDivider()
                     ProSectionHeader("4. 端侧智能（L1 + BlazeFace + DA3-Small）")
@@ -298,6 +366,23 @@ fun SettingsScreen(
                         checked = settings.thermalThrottleGuard,
                         onCheckedChange = { v -> viewModel.updateSettings { it.copy(thermalThrottleGuard = v) } },
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { showLogViewer = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("查看 / 导出运行日志", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { showCameraInfo = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("查看相机硬件能力", fontSize = 12.sp)
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
@@ -309,6 +394,16 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showLogViewer) {
+        LogViewerDialog(onDismiss = { showLogViewer = false })
+    }
+    if (showCameraInfo) {
+        CameraInfoDialog(
+            cameras = cameraState.availableCameras,
+            onDismiss = { showCameraInfo = false },
+        )
     }
 }
 

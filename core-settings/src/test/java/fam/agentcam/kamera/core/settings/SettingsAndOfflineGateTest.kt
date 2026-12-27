@@ -48,6 +48,8 @@ class SettingsAndOfflineGateTest {
         assertEquals(30L * 60L * 1000L, KameraSettings.IDLE_RESET_THRESHOLD_MS)
         assertEquals(5, defaults.pinnedMainLookIds.size)
         assertEquals(HardwareProfileSlot.DEFAULT.id, defaults.activeProfileId)
+        assertEquals(RawDenoiseLevel.STANDARD, defaults.rawDenoiseLevel)
+        assertTrue(defaults.ultraWideOpticalFixEnabled)
     }
 
     @Test

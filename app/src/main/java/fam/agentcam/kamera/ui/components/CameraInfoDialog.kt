@@ -64,7 +64,7 @@ fun CameraInfoDialog(
                         modifier = Modifier.padding(bottom = 16.dp)
                     )
 
-                    Divider(color = Color.DarkGray, thickness = 1.dp)
+                    HorizontalDivider(color = Color.DarkGray, thickness = 1.dp)
 
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -78,7 +78,7 @@ fun CameraInfoDialog(
                             CameraInfoItem(camera)
                             if (index < cameras.size - 1) {
                                 Spacer(modifier = Modifier.height(16.dp))
-                                Divider(color = Color.DarkGray.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                HorizontalDivider(color = Color.DarkGray.copy(alpha = 0.5f), thickness = 0.5.dp)
                                 Spacer(modifier = Modifier.height(16.dp))
                             }
                         }

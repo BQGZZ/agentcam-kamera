@@ -380,17 +380,24 @@ fun AgentTuneBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Dedicated manual One-Shot Full-Capability Agent button
+        // Dedicated manual One-Shot Full-Capability Agent button: neutral gray when inactive, bright when active
+        val isActive = isTuningBusy ||
+            agentState.phase == AgentTunePhase.TUNED_CLEAN ||
+            agentState.phase == AgentTunePhase.USER_MODIFIED
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = when {
-                isTuningBusy -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                agentState.phase == AgentTunePhase.TUNED_CLEAN -> MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
-                else -> Color.Black.copy(alpha = 0.62f)
+                isTuningBusy -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                isActive -> MaterialTheme.colorScheme.primary
+                else -> Color(0xFF424242)
             },
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .border(
+                    width = 1.dp,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else Color(0xFF6E6E6E),
+                    shape = RoundedCornerShape(16.dp),
+                )
                 .clickable(enabled = !isTuningBusy, onClick = onTriggerOneShotTune),
         ) {
             Text(
@@ -399,7 +406,7 @@ fun AgentTuneBar(
                     depthReady -> "✦ 智能托管"
                     else -> "✦ 智能托管(L1/人脸)"
                 },
-                color = if (agentState.phase == AgentTunePhase.TUNED_CLEAN && !isTuningBusy) Color.Black else Color.White,
+                color = if (isActive) Color.Black else Color(0xFFD6D6D6),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

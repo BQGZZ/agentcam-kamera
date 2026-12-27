@@ -92,6 +92,7 @@ add_library(my-native-lib SHARED
     yuv_utils.cpp
     lut_processor.cpp
     dcp_parser.cpp
+    raw_develop_native.cpp
     raw_float_texture_transfer_jni.cpp
     ${ADOBE_DNG_SOURCES}
 )

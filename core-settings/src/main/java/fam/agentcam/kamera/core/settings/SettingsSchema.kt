@@ -18,6 +18,18 @@ enum class KameraMode(val labelZh: String, val labelEn: String) {
     PRO("专业", "Pro"),
 }
 
+enum class RawDenoiseLevel(val levelCode: Int, val labelZh: String) {
+    OFF(0, "关闭"),
+    LIGHT(1, "轻度"),
+    STANDARD(2, "标准"),
+    ;
+
+    companion object {
+        fun fromName(raw: String?): RawDenoiseLevel =
+            entries.firstOrNull { it.name == raw } ?: STANDARD
+    }
+}
+
 /**
  * Single source of truth for V4 Dual-Layer Settings (Milestone 0B / 0.2.0).
  *
@@ -47,6 +59,8 @@ data class KameraSettings(
     // Pro Section 3: File Parameters
     val jpgQuality: Int = 95,
     val socialSrgbGuard: Boolean = true,
+    val rawDenoiseLevel: RawDenoiseLevel = RawDenoiseLevel.STANDARD,
+    val ultraWideOpticalFixEnabled: Boolean = true,
 
     // Pro Section 4: On-Device Agent Features (0.2.0 is 100% offline; L3 BYOK deferred to 0.3.0)
     val positiveCueOnly: Boolean = true,
@@ -104,6 +118,8 @@ class KameraSettingsRepository(private val context: Context) {
 
         val JPG_QUALITY = intPreferencesKey("jpg_quality")
         val SOCIAL_SRGB_GUARD = booleanPreferencesKey("social_srgb_guard")
+        val RAW_DENOISE_LEVEL = stringPreferencesKey("raw_denoise_level")
+        val ULTRAWIDE_OPTICAL_FIX = booleanPreferencesKey("ultrawide_optical_fix")
 
         val POSITIVE_CUE_ONLY = booleanPreferencesKey("positive_cue_only")
         val DEPTH_ASSIST = booleanPreferencesKey("depth_assist")
@@ -145,6 +161,8 @@ class KameraSettingsRepository(private val context: Context) {
             rawPreviewInPro = p[Keys.RAW_PREVIEW_PRO] ?: false,
             jpgQuality = (p[Keys.JPG_QUALITY] ?: 95).coerceIn(75, 100),
             socialSrgbGuard = p[Keys.SOCIAL_SRGB_GUARD] ?: true,
+            rawDenoiseLevel = RawDenoiseLevel.fromName(p[Keys.RAW_DENOISE_LEVEL]),
+            ultraWideOpticalFixEnabled = p[Keys.ULTRAWIDE_OPTICAL_FIX] ?: true,
             positiveCueOnly = p[Keys.POSITIVE_CUE_ONLY] ?: true,
             depthAssistEnabled = p[Keys.DEPTH_ASSIST] ?: true,
             halfPressAgentTuneEnabled = p[Keys.HALF_PRESS_AGENT_TUNE] ?: true,
@@ -176,6 +194,8 @@ class KameraSettingsRepository(private val context: Context) {
                 rawPreviewInPro = p[Keys.RAW_PREVIEW_PRO] ?: false,
                 jpgQuality = (p[Keys.JPG_QUALITY] ?: 95).coerceIn(75, 100),
                 socialSrgbGuard = p[Keys.SOCIAL_SRGB_GUARD] ?: true,
+                rawDenoiseLevel = RawDenoiseLevel.fromName(p[Keys.RAW_DENOISE_LEVEL]),
+                ultraWideOpticalFixEnabled = p[Keys.ULTRAWIDE_OPTICAL_FIX] ?: true,
                 positiveCueOnly = p[Keys.POSITIVE_CUE_ONLY] ?: true,
                 depthAssistEnabled = p[Keys.DEPTH_ASSIST] ?: true,
                 halfPressAgentTuneEnabled = p[Keys.HALF_PRESS_AGENT_TUNE] ?: true,
@@ -206,6 +226,8 @@ class KameraSettingsRepository(private val context: Context) {
             p[Keys.RAW_PREVIEW_PRO] = next.rawPreviewInPro
             p[Keys.JPG_QUALITY] = next.jpgQuality.coerceIn(75, 100)
             p[Keys.SOCIAL_SRGB_GUARD] = next.socialSrgbGuard
+            p[Keys.RAW_DENOISE_LEVEL] = next.rawDenoiseLevel.name
+            p[Keys.ULTRAWIDE_OPTICAL_FIX] = next.ultraWideOpticalFixEnabled
             p[Keys.POSITIVE_CUE_ONLY] = next.positiveCueOnly
             p[Keys.DEPTH_ASSIST] = next.depthAssistEnabled
             p[Keys.HALF_PRESS_AGENT_TUNE] = next.halfPressAgentTuneEnabled
