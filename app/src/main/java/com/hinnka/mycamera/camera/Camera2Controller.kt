@@ -3517,7 +3517,7 @@ class Camera2Controller(private val context: Context) {
                         preferredSize = preferredPreviewSize,
                     )
                 surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
-                if (ultraProfile == null) previewSurface = createPreviewYuvReader(previewSize).surface
+                if (ultraProfile == null) previewSurface = Surface(surfaceTexture)
                 val highResolutionProfile = "$outputCameraIdForStreams:$captureFormat"
                 val captureSizeSelection = if (rawOutput != null || ultraProfile != null) {
                     null

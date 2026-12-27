@@ -113,6 +113,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
     private val undoStack = ArrayDeque<KameraSettings>()
     private var lastPauseTimestampMs: Long = 0L
     private var currentSurfaceTexture: SurfaceTexture? = null
+    private var cameraOpenRequested: Boolean = false
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     private var lastAppliedUseRaw: Boolean? = null
 
@@ -239,12 +240,14 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onViewfinderSurfaceTextureReady(surfaceTexture: SurfaceTexture) {
         currentSurfaceTexture = surfaceTexture
+        cameraOpenRequested = true
         cameraController.setRawPreviewStream(RawPreviewStream.YUV)
         cameraController.openCamera(surfaceTexture)
     }
 
     fun onViewfinderSurfaceDestroyed() {
         currentSurfaceTexture = null
+        cameraOpenRequested = false
         clearShutterBusy()
         cameraController.closeCamera()
     }
@@ -266,7 +269,8 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         currentSurfaceTexture?.let { st ->
-            if (!cameraState.value.isPreviewActive) {
+            if (!cameraOpenRequested && !cameraState.value.isPreviewActive) {
+                cameraOpenRequested = true
                 cameraController.setRawPreviewStream(RawPreviewStream.YUV)
                 cameraController.openCamera(st)
             }
@@ -275,6 +279,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onActivityPause() {
         lastPauseTimestampMs = System.currentTimeMillis()
+        cameraOpenRequested = false
         clearShutterBusy()
         cameraController.closeCamera()
     }

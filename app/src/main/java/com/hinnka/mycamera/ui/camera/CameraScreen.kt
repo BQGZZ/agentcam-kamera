@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.hinnka.mycamera.camera.CameraState
 import com.hinnka.mycamera.camera.GridStyle
@@ -78,6 +82,7 @@ fun CameraScreen(
     val cameraState by viewModel.cameraState.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var quickDrawerOpen by remember { mutableStateOf(false) }
     var viewfinderRef by remember { mutableStateOf<KameraGlViewfinder?>(null) }
@@ -85,6 +90,21 @@ fun CameraScreen(
     val latestZoom by rememberUpdatedState(uiState.unifiedZoomRatio)
     val latestMinZoom by rememberUpdatedState(uiState.unifiedZoomMin)
     val latestMaxZoom by rememberUpdatedState(uiState.unifiedZoomMax)
+
+    DisposableEffect(lifecycleOwner, viewfinderRef) {
+        val view = viewfinderRef
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> view?.onResume()
+                Lifecycle.Event.ON_PAUSE -> view?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(cameraState.currentPreviewSize) {
         val sz = cameraState.currentPreviewSize
