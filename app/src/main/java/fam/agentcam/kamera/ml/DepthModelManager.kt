@@ -94,7 +94,7 @@ object DepthModelManager {
     private val importedCatalogRequested = AtomicBoolean()
     private var importedCatalogLoaded = false
     private val client = OkHttpClient.Builder()
-        .addInterceptor(fam.agentcam.kamera.utils.OfflineGateInterceptor(fam.agentcam.kamera.utils.OfflineGate.Purpose.MODEL_DOWNLOAD))
+        .addInterceptor(fam.agentcam.kamera.core.settings.OfflineGateInterceptor(fam.agentcam.kamera.core.settings.OfflineGate.Purpose.MODEL_DOWNLOAD))
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.MINUTES)
         .build()
@@ -107,7 +107,60 @@ object DepthModelManager {
     val state: StateFlow<DepthModelDownloadState> = installationFor(DepthModel.DEPTH_ANYTHING_V3).state
     private val bundledModelState = MutableStateFlow<DepthModelDownloadState>(DepthModelDownloadState.Ready).asStateFlow()
 
-    fun isDownloadAvailable(model: DepthModel): Boolean = model is DepthModel.BuiltIn
+    /** Release builds remain 100% zero-network for depth models (manual SAF import only). */
+    fun isDownloadAvailable(model: DepthModel): Boolean = false
+
+    /**
+     * In internal Debug builds, `app/src/debug/assets/ml_models/depth/depth.tflite` bundles the
+     * official Apache-2.0 Depth-Anything-3-Small FP16 model. Unpacks & SHA-256 verifies it atomically
+     * into app-private storage so Nubia Z70U testing works offline out-of-the-box.
+     */
+    suspend fun ensureBundledDebugModelInstalled(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val model = DepthModel.DEPTH_ANYTHING_V3
+        val installation = installationFor(model)
+        initialize(appContext, model, installation)
+        if (installedModelFileOrNull(appContext, model) != null) {
+            installation.mutableState.value = DepthModelDownloadState.Ready
+            return@withContext true
+        }
+        val assetPath = "$MODEL_DIRECTORY/$MODEL_FILE_NAME"
+        val hasAsset = runCatching {
+            appContext.assets.open(assetPath).use { true }
+        }.getOrDefault(false)
+        if (!hasAsset) return@withContext false
+
+        val dir = modelDirectory(appContext, model)
+        if (!dir.isDirectory && !dir.mkdirs()) return@withContext false
+        val partFile = File(dir, MODEL_PART_FILE_NAME)
+        return@withContext try {
+            appContext.assets.open(assetPath).use { input ->
+                FileOutputStream(partFile).use { out ->
+                    input.copyTo(out, DEFAULT_BUFFER_SIZE)
+                    out.fd.sync()
+                }
+            }
+            if (!hasModelHeader(partFile, model) || sha256(partFile) != model.sha256) {
+                partFile.deleteIfExistsOrLog()
+                PLog.w(TAG, "Bundled debug DA3-Small asset failed SHA-256 check")
+                false
+            } else {
+                val dest = modelFile(appContext, model)
+                synchronized(installation.verificationLock) {
+                    installAtomically(partFile, dest)
+                    installation.verifiedStamp = dest.length() to dest.lastModified()
+                    installation.revision++
+                    installation.mutableState.value = DepthModelDownloadState.Ready
+                }
+                PLog.i(TAG, "Installed bundled Debug DA3-Small model (${dest.length()} bytes)")
+                true
+            }
+        } catch (t: Throwable) {
+            partFile.deleteIfExistsOrLog()
+            PLog.w(TAG, "Failed unpacking bundled Debug DA3-Small model", t)
+            false
+        }
+    }
 
     fun observe(context: Context, model: DepthModel = DepthModel.DEPTH_ANYTHING_V3): StateFlow<DepthModelDownloadState> {
         if (model !is DepthModel.Estimator) return bundledModelState
@@ -133,7 +186,7 @@ object DepthModelManager {
         preferredModel: DepthModel.Estimator?,
     ): DepthModel.Estimator? = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val builtIns = DepthModel.builtIns.filter(::isDownloadAvailable)
+        val builtIns = DepthModel.builtIns
         val preferredAndBuiltIns = (listOfNotNull(preferredModel) + builtIns).distinct()
         preferredAndBuiltIns.firstOrNull { isVerifiedInstalled(appContext, it) }?.let {
             return@withContext it

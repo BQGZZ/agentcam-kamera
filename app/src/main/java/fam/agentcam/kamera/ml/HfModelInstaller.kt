@@ -232,7 +232,7 @@ open class HfModelInstaller(
         const val BUFFER_SIZE = 64 * 1024
         const val PROGRESS_UPDATE_BYTES = 256 * 1024L
         val client: OkHttpClient = OkHttpClient.Builder()
-            .addInterceptor(fam.agentcam.kamera.utils.OfflineGateInterceptor(fam.agentcam.kamera.utils.OfflineGate.Purpose.MODEL_DOWNLOAD))
+            .addInterceptor(fam.agentcam.kamera.core.settings.OfflineGateInterceptor(fam.agentcam.kamera.core.settings.OfflineGate.Purpose.MODEL_DOWNLOAD))
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.MINUTES)
             .build()

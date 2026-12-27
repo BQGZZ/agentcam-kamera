@@ -14,8 +14,8 @@ android {
         applicationId = "fam.agentcam.kamera"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-alpha"
+        versionCode = 2
+        versionName = "0.2.0-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -89,6 +89,14 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-settings"))
+    implementation(project(":core-color"))
+    implementation(project(":core-plugin"))
+    implementation(project(":core-agent"))
+    implementation(project(":core-capture"))
+    implementation(project(":feature-camera-ui"))
+    implementation(project(":feature-studio"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -109,7 +117,7 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.heifwriter)
 
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
+    implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.animation.core)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.core.splashscreen)
@@ -121,8 +129,8 @@ dependencies {
     implementation(libs.gson)
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
-    // LiteRT for Apache-2.0 on-device models (e.g., Depth-Anything-3-Small, BlazeFace).
-    // Exclude optional Play Asset Delivery / GMS / WorkManager transitives used only for Play-delivered NPU packs.
+    // LiteRT for Apache-2.0 on-device models (BlazeFace, Depth-Anything-3-Small).
+    // Exclude optional Play Asset Delivery / GMS transitives used only for Play-delivered NPU packs.
     implementation("com.google.ai.edge.litert:litert:2.3.2") {
         exclude(group = "com.google.android.play")
         exclude(group = "com.google.android.gms")

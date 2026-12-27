@@ -1,7 +1,6 @@
 package fam.agentcam.kamera.ui.camera
 
 import android.graphics.SurfaceTexture
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,7 +9,6 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,8 +18,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,21 +52,32 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
-import fam.agentcam.kamera.camera.CameraState
 import fam.agentcam.kamera.camera.GridStyle
 import fam.agentcam.kamera.camera.UnifiedFocalAnchor
 import fam.agentcam.kamera.camera.UnifiedZoomCoordinator
-import fam.agentcam.kamera.settings.KameraMode
+import fam.agentcam.kamera.core.capture.KameraFlashMode
+import fam.agentcam.kamera.core.capture.KameraTimerMode
+import fam.agentcam.kamera.core.color.ColorRecipe
+import fam.agentcam.kamera.core.settings.KameraMode
+import fam.agentcam.kamera.feature.camera.AgentTuneBar
+import fam.agentcam.kamera.feature.camera.DualModePill
+import fam.agentcam.kamera.feature.camera.FaceDetectionOverlay
+import fam.agentcam.kamera.feature.camera.HardwareProfileBar
+import fam.agentcam.kamera.feature.camera.LiveGridCellLabelsOverlay
+import fam.agentcam.kamera.feature.camera.LiveHistogramOverlay
+import fam.agentcam.kamera.feature.camera.MainLookStrip
+import fam.agentcam.kamera.feature.camera.ProManualDialBar
+import fam.agentcam.kamera.feature.camera.QuickDrawerPanel
+import fam.agentcam.kamera.feature.camera.SingleRowParameterBar
+import fam.agentcam.kamera.feature.camera.StyleLibraryAndRecipeSheet
 import fam.agentcam.kamera.viewmodel.KameraViewModel
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
- * Two-layer decoupled Camera Screen:
- *  - Layer 1: Fixed zero-copy KameraGlViewfinder + tap-to-focus & pinch-to-zoom gesture host.
- *  - Layer 2: Swappable Jetpack Compose UI shell (Snap/Director, 3-toggle quick drawer,
- *             unified continuous focal rail, rule-of-thirds + single-row readout bar, Original/LUT strip).
+ * Two-layer decoupled Camera Screen (Milestone 0B + 0.2.0):
+ *  - Layer 1: Fixed zero-copy KameraGlViewfinder (GLES 3.0 + 2x3 split-grid + focus peaking +
+ *             on-demand tiny FBO analysis), LevelIndicatorOverlay, GridOverlay & FaceDetectionOverlay.
+ *  - Layer 2: Decoupled Compose UI shell powered by :feature-camera-ui components.
  */
 @Composable
 fun CameraScreen(
@@ -85,6 +92,7 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var quickDrawerOpen by remember { mutableStateOf(false) }
+    var styleSheetOpen by remember { mutableStateOf(false) }
     var viewfinderRef by remember { mutableStateOf<KameraGlViewfinder?>(null) }
 
     val latestZoom by rememberUpdatedState(uiState.unifiedZoomRatio)
@@ -93,6 +101,7 @@ fun CameraScreen(
 
     DisposableEffect(lifecycleOwner, viewfinderRef) {
         val view = viewfinderRef
+        viewModel.bindAnalysisFrameRequester(view?.let { vf -> { cb -> vf.requestAnalysisFrame(cb) } })
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> view?.onResume()
@@ -103,6 +112,7 @@ fun CameraScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.bindAnalysisFrameRequester(null)
         }
     }
 
@@ -113,38 +123,49 @@ fun CameraScreen(
         }
     }
 
-    LaunchedEffect(uiState.activeLutConfig) {
-        viewfinderRef?.setLut(uiState.activeLutConfig, if (uiState.activeLutConfig != null) 1f else 0f)
+    LaunchedEffect(uiState.activeLutConfig, uiState.lookIntensity) {
+        viewfinderRef?.setLut(uiState.activeLutConfig, uiState.lookIntensity)
     }
 
-    LaunchedEffect(uiState.preserveWeirdLight, uiState.sessionColorLock) {
-        viewfinderRef?.setLiveColorHook(
-            softAttenuation = if (uiState.sessionColorLock) 0.15f else 0f,
-            preserveWeirdLight = uiState.preserveWeirdLight,
-        )
+    LaunchedEffect(uiState.livePipelineState) {
+        viewfinderRef?.setPipelineState(uiState.livePipelineState)
     }
 
-    val uiAlpha = if (uiState.nightStealthMode) 0.38f else 1f
+    LaunchedEffect(uiState.liveGridActive, uiState.liveGridCells) {
+        viewfinderRef?.setLiveGridMode(uiState.liveGridActive, uiState.liveGridCells)
+    }
+
+    val uiAlpha = if (uiState.nightStealthMode) 0.36f else 1f
+    val quickActiveHighlight = quickDrawerOpen ||
+        uiState.flashMode != KameraFlashMode.OFF ||
+        uiState.timerMode != KameraTimerMode.OFF ||
+        uiState.nightStealthMode ||
+        uiState.sessionColorLock ||
+        uiState.preserveWeirdLight
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        // === LAYER 1: FIXED HARDWARE VIEWFINDER & GESTURE LAYER ===
+        // === LAYER 1: FIXED HARDWARE VIEWFINDER & GESTURE HOST ===
         AndroidView(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        viewModel.focusAt(offset.x, offset.y, size.width, size.height)
+                .pointerInput(uiState.liveGridActive) {
+                    if (!uiState.liveGridActive) {
+                        detectTapGestures { offset ->
+                            viewModel.focusAt(offset.x, offset.y, size.width, size.height)
+                        }
                     }
                 }
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ ->
-                        if (abs(zoom - 1f) > 0.005f) {
-                            val next = (latestZoom * zoom).coerceIn(latestMinZoom, latestMaxZoom)
-                            viewModel.setUnifiedZoom(next, immediateSwitch = false)
+                .pointerInput(uiState.liveGridActive) {
+                    if (!uiState.liveGridActive) {
+                        detectTransformGestures { _, _, zoom, _ ->
+                            if (abs(zoom - 1f) > 0.005f) {
+                                val next = (latestZoom * zoom).coerceIn(latestMinZoom, latestMaxZoom)
+                                viewModel.setUnifiedZoom(next, immediateSwitch = false)
+                            }
                         }
                     }
                 },
@@ -163,13 +184,53 @@ fun CameraScreen(
             },
         )
 
-        // Lightweight rule-of-thirds composition guide
-        if (settings.showRuleOfThirdsGrid && !uiState.nightStealthMode) {
-            GridOverlay(
-                aspectRatio = cameraState.getPreviewAspectRatio(),
-                style = GridStyle.THIRDS,
-                modifier = Modifier.fillMaxSize(),
+        // Composition Grid + Level Indicator + Calm BlazeFace Box (hidden during 2x3 split-grid)
+        if (!uiState.liveGridActive) {
+            if (settings.showRuleOfThirdsGrid && !uiState.nightStealthMode) {
+                GridOverlay(
+                    aspectRatio = cameraState.getPreviewAspectRatio(),
+                    style = GridStyle.THIRDS,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (settings.showLevelIndicator && !uiState.nightStealthMode) {
+                LevelIndicatorOverlay(
+                    aspectRatio = cameraState.getPreviewAspectRatio(),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (!uiState.nightStealthMode && uiState.detectedFaces.isNotEmpty()) {
+                FaceDetectionOverlay(
+                    faces = uiState.detectedFaces,
+                    isFrontCamera = uiState.readout.isFrontCamera,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            // Interactive 2x3 Live GPU Split-Grid selection overlay
+            LiveGridCellLabelsOverlay(
+                gridTitles = uiState.liveGridTitles,
+                gridLookIds = uiState.liveGridLookIds,
+                activeLookId = uiState.activeLookId,
+                onPickGridCell = { pickedId -> viewModel.selectLook(pickedId) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 64.dp, bottom = 148.dp),
             )
+        }
+
+        // Centered Self-Timer Countdown Numeral
+        if (uiState.countdownRemainingSec > 0) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "${uiState.countdownRemainingSec}",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 92.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
 
         // === LAYER 2: DECOUPLED COMPOSE UI SHELL ===
@@ -181,11 +242,11 @@ fun CameraScreen(
                 .alpha(uiAlpha),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top bar: Mode pill + 1-step 3-item quick drawer + Settings
+            // TOP CLUSTER: Dual Mode | Quick Drawer ("快捷") | Settings | Hardware Profiles | Readout + Histogram
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -194,7 +255,6 @@ fun CameraScreen(
                 ) {
                     DualModePill(
                         currentMode = uiState.mode,
-                        halfPressBorrowed = uiState.directorHalfPressBorrowed,
                         onSelectMode = viewModel::setMode,
                     )
 
@@ -204,17 +264,20 @@ fun CameraScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = if (quickDrawerOpen || uiState.nightStealthMode || uiState.sessionColorLock || uiState.preserveWeirdLight) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            color = if (quickActiveHighlight) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                             } else {
-                                Color.Black.copy(alpha = 0.45f)
+                                Color.Black.copy(alpha = 0.50f)
                             },
-                            modifier = Modifier.clickable { quickDrawerOpen = !quickDrawerOpen },
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { quickDrawerOpen = !quickDrawerOpen },
                         ) {
                             Text(
-                                text = if (quickDrawerOpen) "收起临场态" else "临场态",
+                                text = if (quickDrawerOpen) "收起快捷" else "快捷",
                                 color = Color.White,
                                 fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
@@ -223,9 +286,9 @@ fun CameraScreen(
                             IconButton(
                                 onClick = onOpenSettings,
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                    .background(Color.Black.copy(alpha = 0.50f)),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Settings,
@@ -238,133 +301,158 @@ fun CameraScreen(
                     }
                 }
 
-                // 1-step Quick Drawer: strictly 3 live-scene toggles
-                AnimatedVisibility(visible = quickDrawerOpen) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        LiveToggleChip(
-                            label = "暗夜隐身",
-                            active = uiState.nightStealthMode,
-                            onClick = viewModel::toggleNightStealth,
-                        )
-                        LiveToggleChip(
-                            label = "同场锁色",
-                            active = uiState.sessionColorLock,
-                            onClick = viewModel::toggleSessionColorLock,
-                        )
-                        LiveToggleChip(
-                            label = "忠于怪光",
-                            active = uiState.preserveWeirdLight,
-                            onClick = viewModel::togglePreserveWeirdLight,
-                        )
-                    }
+                // 1-step Quick Drawer ("快捷"): Flash, Timer, Night Stealth, Session AWB Lock, Weird Light
+                QuickDrawerPanel(
+                    visible = quickDrawerOpen,
+                    flashMode = uiState.flashMode,
+                    hasFlashUnit = uiState.readout.hasFlashUnit,
+                    timerMode = uiState.timerMode,
+                    nightStealthMode = uiState.nightStealthMode,
+                    sessionColorLock = uiState.sessionColorLock,
+                    preserveWeirdLight = uiState.preserveWeirdLight,
+                    onCycleFlash = viewModel::cycleFlashMode,
+                    onCycleTimer = viewModel::cycleTimerMode,
+                    onToggleNightStealth = viewModel::toggleNightStealth,
+                    onToggleSessionColorLock = viewModel::toggleSessionColorLock,
+                    onTogglePreserveWeirdLight = viewModel::togglePreserveWeirdLight,
+                )
+
+                // Shared Hardware Profile Rail (默认 / 街头35mm / 暗夜低噪 / 人像浅景深 / C1 / C2)
+                if (!uiState.liveGridActive) {
+                    Spacer(modifier = Modifier.height(7.dp))
+                    HardwareProfileBar(
+                        profiles = uiState.profiles,
+                        activeProfileId = uiState.activeProfileId,
+                        onSelectProfile = viewModel::selectHardwareProfile,
+                        onSaveUserSlot = viewModel::saveCurrentSetupToProfileSlot,
+                    )
                 }
 
-                // Single-row basic parameter readout bar (Focal / Shutter / ISO / EV / Save)
-                if (settings.showLiveParameterBar) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                // Single-row live readout + Pro live 64-bin luminance histogram
+                if (settings.showLiveParameterBar && !uiState.liveGridActive) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     SingleRowParameterBar(
-                        state = cameraState,
+                        readout = uiState.readout,
                         equivalentFocalMm = uiState.equivalentFocalMm,
                         unifiedZoomRatio = uiState.unifiedZoomRatio,
                         saveDng = settings.saveDng,
                         pendingSaveCount = uiState.pendingSaveCount,
                         thermalThrottled = uiState.thermalThrottled,
+                        weirdLightHint = uiState.weirdLightMoodLabel,
                     )
                 }
 
-                // Calm status cue
+                if (uiState.mode == KameraMode.PRO &&
+                    settings.showProHistogram &&
+                    uiState.liveHistogramBins.isNotEmpty() &&
+                    !uiState.liveGridActive
+                ) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LiveHistogramOverlay(
+                        bins = uiState.liveHistogramBins,
+                        modifier = Modifier.align(Alignment.End),
+                    )
+                }
+
+                // Calm auto-fading status cue
                 uiState.lastStatusBanner?.let { banner ->
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = banner,
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.90f),
                         fontSize = 11.sp,
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.55f))
+                            .background(Color.Black.copy(alpha = 0.60f))
                             .padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
             }
 
-            // Bottom area: Unified continuous focal rail + Original/LUT quick strip + Shutter dock
+            // BOTTOM CLUSTER: Agent Trigger + Dual-State Revert Pill | Pro 6-Dial Bar | Zoom Rail | Curated Look Strip | Shutter Dock
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.50f))
-                    .padding(top = 10.dp, bottom = 14.dp),
+                    .background(Color.Black.copy(alpha = 0.54f))
+                    .padding(top = 8.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Unified continuous zoom rail (supports pinch-to-zoom + quick focal anchors)
-                if (uiState.focalAnchors.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val activeAnchor = uiState.focalAnchors.minByOrNull {
-                            abs(it.unifiedZoom - uiState.unifiedZoomRatio)
-                        }
-                        uiState.focalAnchors.forEach { anchor ->
-                            val isSelected = anchor == activeAnchor &&
-                                abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) < 0.25f
-                            UnifiedFocalPill(
-                                anchor = anchor,
-                                selected = isSelected,
-                                liveZoomLabel = if (isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
-                                    uiState.equivalentFocalMm?.let { "${it}mm" }
-                                        ?: UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true)
-                                },
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${uiState.zoomStrategy.labelZh} · 双指捏合连续变焦 (${UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)})",
-                        color = Color.White.copy(alpha = 0.52f),
-                        fontSize = 10.sp,
+                if (!uiState.liveGridActive) {
+                    // One-Shot Agent Trigger + Lower-screen Dual-State Revert Anchor (S0↔S1↔S2, 6s collapse)
+                    AgentTuneBar(
+                        agentState = uiState.agentState,
+                        isTuningBusy = uiState.isAgentTuningBusy,
+                        depthReady = uiState.isDepthModelReady,
+                        onTriggerOneShotTune = { viewModel.triggerOneShotAgentTune(fromPhysicalHalfPress = false) },
+                        onTapRevert = viewModel::onTapAgentRevert,
+                        onExpandCornerBadge = viewModel::onExpandAgentCornerBadge,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Pro Mode 6-dial manual hardware deck
+                    if (uiState.mode == KameraMode.PRO) {
+                        ProManualDialBar(
+                            readout = uiState.readout,
+                            focusPeakingEnabled = uiState.focusPeakingEnabled,
+                            onSetEv = viewModel::setManualEv,
+                            onSetIsoAuto = viewModel::setManualIsoAuto,
+                            onSetIso = viewModel::setManualIso,
+                            onSetShutterAuto = viewModel::setManualShutterAuto,
+                            onSetShutterNs = viewModel::setManualShutterNs,
+                            onSetWbAuto = viewModel::setManualWbAuto,
+                            onSetWbKelvin = viewModel::setManualWbKelvin,
+                            onSetApertureAuto = viewModel::setManualApertureAuto,
+                            onSetAperture = viewModel::setManualAperture,
+                            onSetAutoFocus = viewModel::setManualAutoFocus,
+                            onSetFocusDistance = viewModel::setManualFocusDistance,
+                            onToggleFocusPeaking = viewModel::toggleFocusPeaking,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    // Unified continuous zoom anchors
+                    if (uiState.focalAnchors.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val activeAnchor = uiState.focalAnchors.minByOrNull {
+                                abs(it.unifiedZoom - uiState.unifiedZoomRatio)
+                            }
+                            uiState.focalAnchors.forEach { anchor ->
+                                val isSelected = anchor == activeAnchor &&
+                                    abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) < 0.25f
+                                UnifiedFocalPill(
+                                    anchor = anchor,
+                                    selected = isSelected,
+                                    liveZoomLabel = if (isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
+                                        uiState.equivalentFocalMm?.let { "${it}mm" }
+                                            ?: UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)
+                                    } else null,
+                                    onClick = { viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true) },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
 
-                // Bottom Original (no-filter) / LUT quick-switch strip
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    item(key = "original") {
-                        LookChip(
-                            label = "原画（无滤镜）",
-                            selected = uiState.activeLutId == null,
-                            onClick = { viewModel.selectLut(null) },
-                        )
-                    }
-                    items(uiState.availableLuts, key = { it.id }) { lut ->
-                        LookChip(
-                            label = lut.getName(),
-                            selected = uiState.activeLutId == lut.id,
-                            onClick = { viewModel.selectLut(lut.id) },
-                        )
-                    }
-                }
+                // Curated Main Look Strip (Original + 5 pinned orthogonal looks + 2x3 Live Grid + Style Library/Recipe)
+                MainLookStrip(
+                    mainLooks = uiState.mainStripLooks,
+                    activeLookId = uiState.activeLookId,
+                    intensity = uiState.lookIntensity,
+                    liveGridActive = uiState.liveGridActive,
+                    onSelectLook = { lookId -> viewModel.selectLook(lookId) },
+                    onIntensityChange = viewModel::setLookIntensity,
+                    onToggleLiveGrid = viewModel::toggleLiveGridPreview,
+                    onOpenStyleSheet = { styleSheetOpen = true },
+                )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Shutter dock: Studio Thumbnail | Shutter | Flip Camera
+                // Shutter Dock: Studio Thumbnail | Shutter | Flip Camera
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -372,8 +460,10 @@ fun CameraScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Studio gallery thumbnail (Axiom #2: stacked JPG+DNG single card)
-                    val latest = uiState.stackedCaptures.firstOrNull()
+                    val latestCover = uiState.studioSessions.firstOrNull()?.coverUri
+                        ?: uiState.stackedCaptures.firstOrNull()?.previewUri?.toString()
+                    val latestShotCount = uiState.studioSessions.firstOrNull()?.shotCount ?: 0
+
                     Box(
                         modifier = Modifier
                             .size(50.dp)
@@ -383,52 +473,48 @@ fun CameraScreen(
                             .clickable(enabled = !isSecureCamera, onClick = onOpenStudio),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (latest?.previewUri != null && !isSecureCamera) {
+                        if (latestCover != null && !isSecureCamera) {
                             AsyncImage(
-                                model = latest.previewUri,
-                                contentDescription = "Latest capture",
+                                model = latestCover,
+                                contentDescription = "Latest session",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                            if (latest.hasDng) {
+                            if (latestShotCount > 1) {
                                 Text(
-                                    text = "RAW",
+                                    text = "${latestShotCount}张",
                                     color = Color.White,
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .background(Color.Black.copy(alpha = 0.7f))
+                                        .background(Color.Black.copy(alpha = 0.72f))
                                         .padding(horizontal = 3.dp, vertical = 1.dp),
                                 )
                             }
                         } else {
-                            Text(
-                                text = "工作室",
-                                color = Color.White.copy(alpha = 0.6f),
-                                fontSize = 10.sp,
-                            )
+                            Text("工作室", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
                         }
                     }
 
-                    // Shutter button: only pulses briefly during hardware capture (never freezes during IO save)
-                    val ringColor = if (uiState.mode == KameraMode.DIRECTOR || uiState.directorHalfPressBorrowed) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        Color.White
-                    }
+                    val ringColor = if (uiState.mode == KameraMode.PRO) MaterialTheme.colorScheme.primary else Color.White
                     Box(
                         modifier = Modifier
-                            .size(74.dp)
+                            .size(72.dp)
                             .clip(CircleShape)
                             .border(3.dp, ringColor, CircleShape)
                             .padding(6.dp)
                             .clip(CircleShape)
-                            .background(if (uiState.isShutterBusy) ringColor.copy(alpha = 0.45f) else Color.White)
+                            .background(
+                                when {
+                                    uiState.countdownRemainingSec > 0 -> Color(0xFFE53935)
+                                    uiState.isShutterBusy -> ringColor.copy(alpha = 0.45f)
+                                    else -> Color.White
+                                }
+                            )
                             .clickable(enabled = !uiState.isShutterBusy) { viewModel.capturePhoto() },
                     )
 
-                    // Switch front/rear camera
                     IconButton(
                         onClick = viewModel::switchFrontBack,
                         modifier = Modifier
@@ -445,104 +531,30 @@ fun CameraScreen(
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun DualModePill(
-    currentMode: KameraMode,
-    halfPressBorrowed: Boolean,
-    onSelectMode: (KameraMode) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = 0.55f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        KameraMode.entries.forEach { mode ->
-            val selected = currentMode == mode || (halfPressBorrowed && mode == KameraMode.DIRECTOR)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    .clickable { onSelectMode(mode) }
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = mode.labelZh,
-                    color = if (selected) Color.Black else Color.White.copy(alpha = 0.8f),
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                )
-            }
+        // Secondary Style Library & Custom Color Recipe Sheet
+        if (styleSheetOpen) {
+            StyleLibraryAndRecipeSheet(
+                allLooks = uiState.allLooks,
+                pinnedMainLookIds = settings.pinnedMainLookIds,
+                activeLookId = uiState.activeLookId,
+                editingRecipe = uiState.activeRecipe ?: ColorRecipe(
+                    id = ColorRecipe.newCustomId(),
+                    name = "我的配方",
+                ),
+                onDismiss = { styleSheetOpen = false },
+                onSelectLook = { id -> viewModel.selectLook(id) },
+                onPinLookToMainBar = viewModel::pinLookToMainBar,
+                onPreviewRecipe = viewModel::previewCustomRecipeDraft,
+                onSaveRecipe = { recipe ->
+                    viewModel.saveCustomRecipe(recipe)
+                    styleSheetOpen = false
+                },
+                onDeleteRecipe = viewModel::deleteCustomRecipe,
+                onExportRecipeJson = viewModel::exportRecipeToClipboard,
+                onImportRecipeJson = viewModel::importRecipeJson,
+            )
         }
-    }
-}
-
-@Composable
-private fun LiveToggleChip(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) MaterialTheme.colorScheme.primary else Color(0xFF252525),
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            color = if (active) Color.Black else Color.White,
-            fontSize = 12.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
-private fun SingleRowParameterBar(
-    state: CameraState,
-    equivalentFocalMm: Int?,
-    unifiedZoomRatio: Float,
-    saveDng: Boolean,
-    pendingSaveCount: Int,
-    thermalThrottled: Boolean,
-) {
-    val focalText = equivalentFocalMm?.let { "${it}mm" }
-        ?: UnifiedZoomCoordinator.formatZoomLabel(unifiedZoomRatio)
-    val shutterText = formatShutter(state.shutterSpeed)
-    val isoVal = state.iso
-    val evText = String.format(Locale.US, "%+.1f EV", state.exposureCompensation * state.getExposureCompensationStep())
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.Black.copy(alpha = 0.42f))
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(focalText, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        Text(shutterText, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
-        Text("ISO $isoVal", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
-        Text(evText, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
-        Text(
-            text = buildString {
-                if (pendingSaveCount > 0) {
-                    append("存图中($pendingSaveCount)")
-                } else {
-                    append(if (saveDng) "DNG+JPG" else "JPG")
-                }
-                if (thermalThrottled) append(" • 温控")
-            },
-            color = if (thermalThrottled) Color(0xFFFFC107) else MaterialTheme.colorScheme.primary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
@@ -566,36 +578,5 @@ private fun UnifiedFocalPill(
             fontSize = 11.sp,
             fontWeight = if (selected || anchor.isOpticalNative) FontWeight.Bold else FontWeight.Normal,
         )
-    }
-}
-
-@Composable
-private fun LookChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF222222),
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color.Black else Color.White.copy(alpha = 0.9f),
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-}
-
-private fun formatShutter(ns: Long): String {
-    if (ns <= 0L) return "AUTO"
-    val seconds = ns / 1_000_000_000.0
-    return if (seconds >= 0.5) {
-        String.format(Locale.US, "%.1fs", seconds)
-    } else {
-        "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}s"
     }
 }

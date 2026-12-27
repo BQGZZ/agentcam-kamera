@@ -5,7 +5,17 @@ SPDX-PackageName = "AgentKamera"
 SPDX-PackageDownloadLocation = "https://github.com/agentcam/kamera"
 
 [[annotations]]
-path = ["app/src/main/java/**", "app/src/test/java/**", "app/src/main/res/**", "*.kts", "gradle/**"]
+path = [
+    "app/src/main/java/**",
+    "app/src/test/java/**",
+    "app/src/main/res/**",
+    "core-*/src/**",
+    "core-*/build.gradle.kts",
+    "feature-*/src/**",
+    "feature-*/build.gradle.kts",
+    "*.kts",
+    "gradle/**",
+]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "AgentKamera Contributors & Upstream PhotonCamera Contributors"
 SPDX-License-Identifier = "Apache-2.0"
@@ -35,7 +45,7 @@ SPDX-FileCopyrightText = "Adobe Systems Incorporated"
 SPDX-License-Identifier = "LicenseRef-Adobe-DNG-SDK"
 
 [[annotations]]
-path = "app/src/main/assets/**"
+path = ["app/src/main/assets/**", "app/src/debug/assets/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "AgentKamera Contributors"
 SPDX-License-Identifier = "Apache-2.0"

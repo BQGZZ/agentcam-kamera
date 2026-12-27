@@ -23,4 +23,13 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AgentKamera"
-include(":app")
+include(
+    ":app",
+    ":core-settings",
+    ":core-color",
+    ":core-plugin",
+    ":core-agent",
+    ":core-capture",
+    ":feature-camera-ui",
+    ":feature-studio",
+)

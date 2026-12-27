@@ -6277,6 +6277,19 @@ class Camera2Controller(private val context: Context) {
         }
     }
 
+    @Volatile
+    private var photoAwbLocked: Boolean = false
+
+    fun setPhotoAwbLock(locked: Boolean) {
+        if (photoAwbLocked == locked) return
+        photoAwbLocked = locked
+        updatePreviewWhiteBalance()
+    }
+
+    fun isPhotoAwbLocked(): Boolean = photoAwbLocked
+
+    fun isFlashAvailable(): Boolean = isFlashSupported
+
     private fun applyAutoWhiteBalanceSettings(
         builder: CaptureRequest.Builder,
         state: CameraState,
@@ -6289,10 +6302,10 @@ class Camera2Controller(private val context: Context) {
             CameraMetadata.CONTROL_AWB_MODE_AUTO
         }
         builder.set(CaptureRequest.CONTROL_AWB_MODE, awbMode)
-        val shouldLockAwb = state.videoConfig.shouldLockWhiteBalance(
+        val shouldLockAwb = (photoAwbLocked || state.videoConfig.shouldLockWhiteBalance(
             captureMode = state.captureMode,
             isRecording = state.videoRecordingState.isRecording
-        ) &&
+        )) &&
             getActiveOpenCameraCharacteristics()
                 ?.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true
         builder.set(CaptureRequest.CONTROL_AWB_LOCK, shouldLockAwb)

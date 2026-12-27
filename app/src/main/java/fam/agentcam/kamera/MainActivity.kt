@@ -173,6 +173,16 @@ open class MainActivity : ComponentActivity() {
                     startRoute = Routes.STUDIO
                 }
             }
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data
+                if (uri != null && uri.toString().endsWith(".json", ignoreCase = true)) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()?.let { json ->
+                        viewModel.importRecipeJson(json)
+                    }
+                }
+            }
         }
     }
 

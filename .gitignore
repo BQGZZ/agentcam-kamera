@@ -16,3 +16,5 @@ app/release.keystore
 app/debug.keystore
 __pycache__
 .tmp
+# Internal debug-only bundled DA3-Small model (not committed to git)
+app/src/debug/assets/ml_models/depth/*.tflite

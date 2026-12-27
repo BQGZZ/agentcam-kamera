@@ -1,25 +1,39 @@
 package fam.agentcam.kamera.ui.camera
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import fam.agentcam.kamera.core.color.ColorRecipe
+import fam.agentcam.kamera.core.color.LiveColorPipelineState
 import fam.agentcam.kamera.lut.LutConfig
 import fam.agentcam.kamera.utils.PLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+
+/** Descriptor for one cell inside the 2x3 live GPU split-grid preview mode. */
+data class GridLookCellConfig(
+    val lookId: String?,
+    val lutConfig: LutConfig? = null,
+    val recipe: ColorRecipe? = null,
+)
 
 /**
  * Layer 1 (Fixed Hardware Viewfinder): Zero-copy GLES 3.0 external-OES preview surface.
  *
- * P0 Red Line #2: strictly zero CPU readback during viewfinder preview.
- * Pre-wired with a single-pass 3D LUT + live soft-attenuation uniform slot for Milestone 0B's
- * LiveColorPipelineHook.
+ * Implements Milestone 0B's unified [LiveColorPipelineState] GPU shader:
+ *  - Single-pass 3D LUT + intensity + OKLab soft-attenuation + weird-light protection
+ *  - Real-time Custom [ColorRecipe] grading (temp/tint/contrast/highlights/shadows/sat/fade/grain)
+ *  - Pro-mode real-time Sobel Focus Peaking overlay
+ *  - 2x3 live GPU split-grid preview (6 live viewports in a single frame, zero Adreno sampler collision)
+ *  - Optional tiny offscreen FBO snapshot (192x144) on demand for L1 histogram/OKLab, L2a BlazeFace, and L2b DA3-Small
  */
 class KameraGlViewfinder(context: Context) : GLSurfaceView(context) {
 
@@ -58,12 +72,27 @@ class KameraGlViewfinder(context: Context) : GLSurfaceView(context) {
         }
     }
 
-    fun setLiveColorHook(softAttenuation: Float, preserveWeirdLight: Boolean) {
+    fun setPipelineState(state: LiveColorPipelineState) {
         queueEvent {
-            renderer.softAttenuation = softAttenuation.coerceIn(0f, 1f)
-            renderer.preserveWeirdLight = preserveWeirdLight
+            renderer.updatePipelineState(state)
             requestRender()
         }
+    }
+
+    fun setLiveGridMode(enabled: Boolean, cells: List<GridLookCellConfig>) {
+        queueEvent {
+            renderer.updateLiveGrid(enabled, cells)
+            requestRender()
+        }
+    }
+
+    /**
+     * Captures a tiny downscaled Bitmap (192x144) from the raw OES camera stream via an offscreen FBO
+     * on the next GL draw tick. Zero impact on Camera2 HAL or preview framerate.
+     */
+    fun requestAnalysisFrame(callback: (Bitmap) -> Unit) {
+        renderer.requestAnalysisFrame(callback)
+        requestRender()
     }
 
     override fun onDetachedFromWindow() {
@@ -78,6 +107,8 @@ class KameraGlRenderer(
 
     companion object {
         private const val TAG = "KameraGlRenderer"
+        private const val ANALYSIS_W = 144
+        private const val ANALYSIS_H = 192
 
         private const val VERTEX_SHADER = """#version 300 es
             layout(location = 0) in vec2 aPosition;
@@ -85,10 +116,12 @@ class KameraGlRenderer(
             uniform mat4 uTexMatrix;
             uniform vec2 uScale;
             out vec2 vTexCoord;
+            out vec2 vScreenUv;
             void main() {
                 gl_Position = vec4(aPosition * uScale, 0.0, 1.0);
                 vec4 tc = uTexMatrix * vec4(aTexCoord, 0.0, 1.0);
                 vTexCoord = tc.xy;
+                vScreenUv = aTexCoord;
             }
         """
 
@@ -96,6 +129,7 @@ class KameraGlRenderer(
             #extension GL_OES_EGL_image_external_essl3 : require
             precision highp float;
             in vec2 vTexCoord;
+            in vec2 vScreenUv;
             out vec4 fragColor;
 
             uniform samplerExternalOES uCameraTex;
@@ -106,19 +140,91 @@ class KameraGlRenderer(
             uniform float uSoftAttenuation;
             uniform int uPreserveWeirdLight;
 
+            // ColorRecipe uniforms
+            uniform int uHasRecipe;
+            uniform float uTemp;
+            uniform float uTint;
+            uniform float uContrast;
+            uniform float uHighlights;
+            uniform float uShadows;
+            uniform float uSaturation;
+            uniform float uFade;
+            uniform float uGrain;
+
+            // Pro Manual Focus Peaking
+            uniform int uFocusPeaking;
+            uniform vec2 uTexelSize;
+
+            float lumaOf(vec3 c) {
+                return dot(c, vec3(0.2126, 0.7152, 0.0722));
+            }
+
+            vec3 applyRecipe(vec3 c) {
+                vec3 outC = c;
+                outC.r = clamp(outC.r + uTemp * 0.11 + uTint * 0.06, 0.0, 1.0);
+                outC.g = clamp(outC.g - uTint * 0.08, 0.0, 1.0);
+                outC.b = clamp(outC.b - uTemp * 0.11 + uTint * 0.06, 0.0, 1.0);
+
+                float l = lumaOf(outC);
+                float shMask = (1.0 - l) * (1.0 - l);
+                float hiMask = l * l;
+                float delta = uShadows * 0.22 * shMask + uHighlights * 0.22 * hiMask;
+                outC = clamp(outC + delta, 0.0, 1.0);
+
+                float cf = 1.0 + uContrast * 0.55;
+                outC = clamp((outC - 0.5) * cf + 0.5, 0.0, 1.0);
+
+                float l2 = lumaOf(outC);
+                outC = clamp(vec3(l2) + (outC - vec3(l2)) * max(0.0, 1.0 + uSaturation), 0.0, 1.0);
+
+                if (uFade > 0.001) {
+                    float lift = uFade * 0.14;
+                    outC = clamp(vec3(lift) + outC * (1.0 - lift * 0.65), 0.0, 1.0);
+                }
+                return outC;
+            }
+
             void main() {
                 vec3 color = texture(uCameraTex, vTexCoord).rgb;
-                if (uHasLut == 1 && uLutIntensity > 0.001) {
+                float effectiveMix = clamp(uLutIntensity * (1.0 - 0.5 * uSoftAttenuation), 0.0, 1.0);
+                if (uPreserveWeirdLight == 1) {
+                    effectiveMix *= 0.85;
+                }
+
+                if (uHasLut == 1 && effectiveMix > 0.001) {
                     float scale = (uLutSize - 1.0) / uLutSize;
                     float offset = 0.5 / uLutSize;
                     vec3 lutCoord = clamp(color, 0.0, 1.0) * scale + offset;
                     vec3 graded = texture(uLutTex, lutCoord).rgb;
-                    float effectiveMix = uLutIntensity * (1.0 - 0.5 * uSoftAttenuation);
-                    if (uPreserveWeirdLight == 1) {
-                        effectiveMix *= 0.85;
-                    }
-                    color = mix(color, graded, clamp(effectiveMix, 0.0, 1.0));
+                    color = mix(color, graded, effectiveMix);
                 }
+
+                if (uHasRecipe == 1 && effectiveMix > 0.001) {
+                    vec3 rec = applyRecipe(color);
+                    color = mix(color, rec, effectiveMix);
+                    if (uGrain > 0.005) {
+                        float n = fract(sin(dot(vScreenUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453);
+                        color = clamp(color + (n - 0.5) * 0.14 * uGrain * effectiveMix, 0.0, 1.0);
+                    }
+                }
+
+                if (uFocusPeaking == 1) {
+                    float tl = lumaOf(texture(uCameraTex, vTexCoord + vec2(-uTexelSize.x, -uTexelSize.y)).rgb);
+                    float tr = lumaOf(texture(uCameraTex, vTexCoord + vec2( uTexelSize.x, -uTexelSize.y)).rgb);
+                    float bl = lumaOf(texture(uCameraTex, vTexCoord + vec2(-uTexelSize.x,  uTexelSize.y)).rgb);
+                    float br = lumaOf(texture(uCameraTex, vTexCoord + vec2( uTexelSize.x,  uTexelSize.y)).rgb);
+                    float l  = lumaOf(texture(uCameraTex, vTexCoord + vec2(-uTexelSize.x, 0.0)).rgb);
+                    float r  = lumaOf(texture(uCameraTex, vTexCoord + vec2( uTexelSize.x, 0.0)).rgb);
+                    float t  = lumaOf(texture(uCameraTex, vTexCoord + vec2(0.0, -uTexelSize.y)).rgb);
+                    float b  = lumaOf(texture(uCameraTex, vTexCoord + vec2(0.0,  uTexelSize.y)).rgb);
+                    float gx = -tl - 2.0 * l - bl + tr + 2.0 * r + br;
+                    float gy = -tl - 2.0 * t - tr + bl + 2.0 * b + br;
+                    float edge = sqrt(gx * gx + gy * gy);
+                    if (edge > 0.32) {
+                        color = mix(color, vec3(1.0, 0.82, 0.18), clamp((edge - 0.32) * 2.4, 0.0, 0.92));
+                    }
+                }
+
                 fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
             }
         """
@@ -134,22 +240,35 @@ class KameraGlRenderer(
     var onSurfaceTextureReady: ((SurfaceTexture) -> Unit)? = null
     var onSurfaceDestroyed: (() -> Unit)? = null
 
-    @Volatile
-    var softAttenuation: Float = 0f
-
-    @Volatile
-    var preserveWeirdLight: Boolean = false
-
     private val frameAvailable = AtomicBoolean(false)
+    private val pendingAnalysisCallback = AtomicReference<((Bitmap) -> Unit)?>(null)
+
     private var program = 0
     private var oesTextureId = 0
     private var lutTextureId = 0
     private var dummyLutTextureId = 0
     private var hasLut = false
     private var lutSize = 33f
-    private var lutIntensity = 0f
 
-    // Cached uniform locations
+    // Offscreen tiny FBO for non-blocking on-demand L1/L2a/L2b analysis
+    private var analysisFbo = 0
+    private var analysisTex = 0
+    private var analysisPixelBuffer: ByteBuffer? = null
+
+    // Unified pipeline state
+    @Volatile
+    private var pipelineState = LiveColorPipelineState()
+
+    // 2x3 Live GPU Split-Grid state (up to 6 cells)
+    private data class UploadedGridCell(
+        val lutTexId: Int,
+        val lutSize: Float,
+        val recipe: ColorRecipe?,
+    )
+    private var liveGridEnabled = false
+    private val gridCells = ArrayList<UploadedGridCell>()
+
+    // Uniform locations
     private var uTexMatrixLoc = -1
     private var uScaleLoc = -1
     private var uCameraTexLoc = -1
@@ -159,6 +278,17 @@ class KameraGlRenderer(
     private var uLutIntensityLoc = -1
     private var uSoftAttenLoc = -1
     private var uWeirdLightLoc = -1
+    private var uHasRecipeLoc = -1
+    private var uTempLoc = -1
+    private var uTintLoc = -1
+    private var uContrastLoc = -1
+    private var uHighlightsLoc = -1
+    private var uShadowsLoc = -1
+    private var uSaturationLoc = -1
+    private var uFadeLoc = -1
+    private var uGrainLoc = -1
+    private var uFocusPeakingLoc = -1
+    private var uTexelSizeLoc = -1
 
     @Volatile
     private var surfaceTexture: SurfaceTexture? = null
@@ -180,6 +310,10 @@ class KameraGlRenderer(
 
     fun currentSurfaceTexture(): SurfaceTexture? = surfaceTexture
 
+    fun requestAnalysisFrame(callback: (Bitmap) -> Unit) {
+        pendingAnalysisCallback.set(callback)
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         program = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
@@ -193,6 +327,17 @@ class KameraGlRenderer(
             uLutIntensityLoc = GLES30.glGetUniformLocation(program, "uLutIntensity")
             uSoftAttenLoc = GLES30.glGetUniformLocation(program, "uSoftAttenuation")
             uWeirdLightLoc = GLES30.glGetUniformLocation(program, "uPreserveWeirdLight")
+            uHasRecipeLoc = GLES30.glGetUniformLocation(program, "uHasRecipe")
+            uTempLoc = GLES30.glGetUniformLocation(program, "uTemp")
+            uTintLoc = GLES30.glGetUniformLocation(program, "uTint")
+            uContrastLoc = GLES30.glGetUniformLocation(program, "uContrast")
+            uHighlightsLoc = GLES30.glGetUniformLocation(program, "uHighlights")
+            uShadowsLoc = GLES30.glGetUniformLocation(program, "uShadows")
+            uSaturationLoc = GLES30.glGetUniformLocation(program, "uSaturation")
+            uFadeLoc = GLES30.glGetUniformLocation(program, "uFade")
+            uGrainLoc = GLES30.glGetUniformLocation(program, "uGrain")
+            uFocusPeakingLoc = GLES30.glGetUniformLocation(program, "uFocusPeaking")
+            uTexelSizeLoc = GLES30.glGetUniformLocation(program, "uTexelSize")
         }
 
         val tex = IntArray(2)
@@ -206,8 +351,7 @@ class KameraGlRenderer(
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
-        // Create a valid 1x1x1 RGBA8 3D texture bound to texture unit 1 whenever no LUT is active.
-        // Prevents Adreno GLES 3.0 GL_INVALID_OPERATION caused by samplerExternalOES + sampler3D sharing unit 0.
+        // Valid 1x1x1 RGBA8 3D texture on unit 1 prevents Adreno sampler unit collision
         val dummyPixel = ByteBuffer.allocateDirect(4).apply {
             put(byteArrayOf(0, 0, 0, -1))
             position(0)
@@ -225,12 +369,40 @@ class KameraGlRenderer(
         )
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, 0)
 
+        initAnalysisFbo()
+
         val st = SurfaceTexture(oesTextureId).apply {
             setDefaultBufferSize(bufferWidth, bufferHeight)
             setOnFrameAvailableListener(this@KameraGlRenderer)
         }
         surfaceTexture = st
         onSurfaceTextureReady?.invoke(st)
+    }
+
+    private fun initAnalysisFbo() {
+        val fbos = IntArray(1)
+        val texs = IntArray(1)
+        GLES30.glGenFramebuffers(1, fbos, 0)
+        GLES30.glGenTextures(1, texs, 0)
+        analysisFbo = fbos[0]
+        analysisTex = texs[0]
+
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, analysisTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
+            ANALYSIS_W, ANALYSIS_H, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null,
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, analysisFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, analysisTex, 0,
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        analysisPixelBuffer = ByteBuffer.allocateDirect(ANALYSIS_W * ANALYSIS_H * 4).order(ByteOrder.nativeOrder())
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -240,7 +412,6 @@ class KameraGlRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         val st = surfaceTexture ?: return
         if (frameAvailable.compareAndSet(true, false)) {
             runCatching {
@@ -250,54 +421,63 @@ class KameraGlRenderer(
         }
         if (program == 0) return
 
+        // Handle optional low-res analysis frame grab (only runs when requested, 0ms when idle)
+        val callback = pendingAnalysisCallback.getAndSet(null)
+        if (callback != null && analysisFbo != 0) {
+            captureLowResAnalysisBitmap(callback)
+        }
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         GLES30.glUseProgram(program)
 
-        GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
-        // Center-crop preview buffer cleanly to viewport regardless of buffer dimension ordering.
-        val isPortraitView = viewHeight >= viewWidth
-        val bufShort = minOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
-        val bufLong = maxOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
-        val bufAspect = if (isPortraitView) bufShort / bufLong else bufLong / bufShort
-        val viewAspect = viewWidth.toFloat() / viewHeight.toFloat().coerceAtLeast(1f)
-        val sx = if (bufAspect > viewAspect) bufAspect / viewAspect else 1f
-        val sy = if (bufAspect < viewAspect) viewAspect / bufAspect else 1f
-        GLES30.glUniform2f(uScaleLoc, sx, sy)
-
-        // Texture unit 0: external OES camera stream
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)
         GLES30.glUniform1i(uCameraTexLoc, 0)
+        GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
 
-        // Texture unit 1: 3D LUT (always bound to a valid GL_TEXTURE_3D on unit 1)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        val activeLutTex = if (hasLut && lutTextureId != 0) lutTextureId else dummyLutTextureId
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, activeLutTex)
-        GLES30.glUniform1i(uLutTexLoc, 1)
+        val state = pipelineState
 
-        if (hasLut && lutTextureId != 0) {
-            GLES30.glUniform1i(uHasLutLoc, 1)
-            GLES30.glUniform1f(uLutSizeLoc, lutSize)
-            GLES30.glUniform1f(uLutIntensityLoc, lutIntensity)
+        if (liveGridEnabled && gridCells.isNotEmpty()) {
+            // 2x3 Live GPU Split-Grid Preview: 6 cells rendered directly on GPU at 60fps
+            val cols = 2
+            val rows = 3
+            val cellW = (viewWidth / cols).coerceAtLeast(1)
+            val cellH = (viewHeight / rows).coerceAtLeast(1)
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    val idx = r * cols + c
+                    val cell = gridCells.getOrNull(idx) ?: continue
+                    val glY = viewHeight - (r + 1) * cellH
+                    GLES30.glViewport(c * cellW, glY, cellW, cellH)
+                    drawQuadWithLook(
+                        targetW = cellW,
+                        targetH = cellH,
+                        activeLutTexId = cell.lutTexId,
+                        activeLutSize = cell.lutSize,
+                        intensity = 1f,
+                        recipe = cell.recipe,
+                        softAttenuation = 0f,
+                        preserveWeirdLight = state.preserveWeirdLight,
+                        focusPeaking = false,
+                    )
+                }
+            }
+            GLES30.glViewport(0, 0, viewWidth, viewHeight)
         } else {
-            GLES30.glUniform1i(uHasLutLoc, 0)
-            GLES30.glUniform1f(uLutSizeLoc, 1f)
-            GLES30.glUniform1f(uLutIntensityLoc, 0f)
+            GLES30.glViewport(0, 0, viewWidth, viewHeight)
+            drawQuadWithLook(
+                targetW = viewWidth,
+                targetH = viewHeight,
+                activeLutTexId = if (hasLut && lutTextureId != 0) lutTextureId else 0,
+                activeLutSize = lutSize,
+                intensity = state.intensity,
+                recipe = state.recipe,
+                softAttenuation = state.softAttenuation,
+                preserveWeirdLight = state.preserveWeirdLight,
+                focusPeaking = state.focusPeakingEnabled,
+            )
         }
-
-        GLES30.glUniform1f(uSoftAttenLoc, softAttenuation)
-        GLES30.glUniform1i(uWeirdLightLoc, if (preserveWeirdLight) 1 else 0)
-
-        quadBuffer.position(0)
-        GLES30.glEnableVertexAttribArray(0)
-        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, quadBuffer)
-        quadBuffer.position(2)
-        GLES30.glEnableVertexAttribArray(1)
-        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, quadBuffer)
-
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
-
-        GLES30.glDisableVertexAttribArray(0)
-        GLES30.glDisableVertexAttribArray(1)
 
         if (!loggedDrawError) {
             val err = GLES30.glGetError()
@@ -306,6 +486,110 @@ class KameraGlRenderer(
                 PLog.e(TAG, "GL draw error: 0x${err.toString(16)}")
             }
         }
+    }
+
+    private fun drawQuadWithLook(
+        targetW: Int,
+        targetH: Int,
+        activeLutTexId: Int,
+        activeLutSize: Float,
+        intensity: Float,
+        recipe: ColorRecipe?,
+        softAttenuation: Float,
+        preserveWeirdLight: Boolean,
+        focusPeaking: Boolean,
+    ) {
+        val isPortraitView = targetH >= targetW
+        val bufShort = minOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
+        val bufLong = maxOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
+        val bufAspect = if (isPortraitView) bufShort / bufLong else bufLong / bufShort
+        val viewAspect = targetW.toFloat() / targetH.toFloat().coerceAtLeast(1f)
+        val sx = if (bufAspect > viewAspect) bufAspect / viewAspect else 1f
+        val sy = if (bufAspect < viewAspect) viewAspect / bufAspect else 1f
+        GLES30.glUniform2f(uScaleLoc, sx, sy)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        val boundLut = if (activeLutTexId != 0) activeLutTexId else dummyLutTextureId
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, boundLut)
+        GLES30.glUniform1i(uLutTexLoc, 1)
+
+        if (activeLutTexId != 0) {
+            GLES30.glUniform1i(uHasLutLoc, 1)
+            GLES30.glUniform1f(uLutSizeLoc, activeLutSize)
+        } else {
+            GLES30.glUniform1i(uHasLutLoc, 0)
+            GLES30.glUniform1f(uLutSizeLoc, 1f)
+        }
+        GLES30.glUniform1f(uLutIntensityLoc, intensity.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uSoftAttenLoc, softAttenuation.coerceIn(0f, 1f))
+        GLES30.glUniform1i(uWeirdLightLoc, if (preserveWeirdLight) 1 else 0)
+
+        val activeRecipe = recipe?.takeIf { !it.isIdentity() }
+        if (activeRecipe != null) {
+            GLES30.glUniform1i(uHasRecipeLoc, 1)
+            GLES30.glUniform1f(uTempLoc, activeRecipe.temperature)
+            GLES30.glUniform1f(uTintLoc, activeRecipe.tint)
+            GLES30.glUniform1f(uContrastLoc, activeRecipe.contrast)
+            GLES30.glUniform1f(uHighlightsLoc, activeRecipe.highlights)
+            GLES30.glUniform1f(uShadowsLoc, activeRecipe.shadows)
+            GLES30.glUniform1f(uSaturationLoc, activeRecipe.saturation)
+            GLES30.glUniform1f(uFadeLoc, activeRecipe.fade)
+            GLES30.glUniform1f(uGrainLoc, activeRecipe.grain)
+        } else {
+            GLES30.glUniform1i(uHasRecipeLoc, 0)
+        }
+
+        GLES30.glUniform1i(uFocusPeakingLoc, if (focusPeaking) 1 else 0)
+        GLES30.glUniform2f(uTexelSizeLoc, 1f / targetW.coerceAtLeast(1), 1f / targetH.coerceAtLeast(1))
+
+        quadBuffer.position(0)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, quadBuffer)
+        quadBuffer.position(2)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, quadBuffer)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glDisableVertexAttribArray(1)
+    }
+
+    private fun captureLowResAnalysisBitmap(callback: (Bitmap) -> Unit) {
+        val buf = analysisPixelBuffer ?: return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, analysisFbo)
+        GLES30.glViewport(0, 0, ANALYSIS_W, ANALYSIS_H)
+        GLES30.glUseProgram(program)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)
+        GLES30.glUniform1i(uCameraTexLoc, 0)
+        GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
+        // Render raw ungraded camera image into tiny 192x144 FBO (upright)
+        drawQuadWithLook(
+            targetW = ANALYSIS_W,
+            targetH = ANALYSIS_H,
+            activeLutTexId = 0,
+            activeLutSize = 1f,
+            intensity = 0f,
+            recipe = null,
+            softAttenuation = 0f,
+            preserveWeirdLight = false,
+            focusPeaking = false,
+        )
+        buf.rewind()
+        GLES30.glReadPixels(0, 0, ANALYSIS_W, ANALYSIS_H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        // Flip vertically (GL bottom-left origin -> Android top-left Bitmap)
+        val stride = ANALYSIS_W * 4
+        val flipped = ByteArray(ANALYSIS_W * ANALYSIS_H * 4)
+        buf.rewind()
+        val raw = ByteArray(flipped.size)
+        buf.get(raw)
+        for (y in 0 until ANALYSIS_H) {
+            System.arraycopy(raw, y * stride, flipped, (ANALYSIS_H - 1 - y) * stride, stride)
+        }
+        val bmp = Bitmap.createBitmap(ANALYSIS_W, ANALYSIS_H, Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(flipped))
+        callback(bmp)
     }
 
     override fun onFrameAvailable(surfaceTexture: SurfaceTexture?) {
@@ -320,10 +604,14 @@ class KameraGlRenderer(
         surfaceTexture?.setDefaultBufferSize(width, height)
     }
 
+    fun updatePipelineState(state: LiveColorPipelineState) {
+        pipelineState = state
+    }
+
     fun updateLut(lutConfig: LutConfig?, intensity: Float) {
+        pipelineState = pipelineState.copy(intensity = intensity.coerceIn(0f, 1f))
         if (lutConfig == null || !lutConfig.isValid()) {
             hasLut = false
-            lutIntensity = 0f
             return
         }
         if (lutTextureId == 0) {
@@ -331,11 +619,39 @@ class KameraGlRenderer(
             GLES30.glGenTextures(1, ids, 0)
             lutTextureId = ids[0]
         }
+        uploadLutToTexture(lutTextureId, lutConfig)
+        lutSize = lutConfig.size.toFloat()
+        hasLut = true
+    }
+
+    fun updateLiveGrid(enabled: Boolean, cells: List<GridLookCellConfig>) {
+        // Release previous grid textures
+        for (old in gridCells) {
+            if (old.lutTexId != 0) {
+                GLES30.glDeleteTextures(1, intArrayOf(old.lutTexId), 0)
+            }
+        }
+        gridCells.clear()
+        liveGridEnabled = enabled && cells.isNotEmpty()
+        if (!liveGridEnabled) return
+
+        for (cell in cells.take(6)) {
+            val lut = cell.lutConfig
+            if (lut != null && lut.isValid()) {
+                val ids = IntArray(1)
+                GLES30.glGenTextures(1, ids, 0)
+                uploadLutToTexture(ids[0], lut)
+                gridCells += UploadedGridCell(ids[0], lut.size.toFloat(), cell.recipe)
+            } else {
+                gridCells += UploadedGridCell(0, 1f, cell.recipe)
+            }
+        }
+    }
+
+    private fun uploadLutToTexture(texId: Int, lutConfig: LutConfig) {
         val size = lutConfig.size
         val voxelCount = size * size * size
         val src = lutConfig.toByteBuffer().order(ByteOrder.nativeOrder())
-        // Pack into RGBA8 normalized bytes so BOTH uint8 and uint16 LUTs are 100% linearly filterable
-        // on all Adreno / Mali / PowerVR GLES 3.0 drivers without integer-sampler mismatches.
         val rgba = ByteBuffer.allocateDirect(voxelCount * 4)
         if (lutConfig.configDataType == LutConfig.CONFIG_DATA_TYPE_UINT16) {
             val shortBuf = src.asShortBuffer()
@@ -352,7 +668,7 @@ class KameraGlRenderer(
         }
         rgba.position(0)
 
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTextureId)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, texId)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
@@ -365,31 +681,22 @@ class KameraGlRenderer(
             GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rgba,
         )
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, 0)
-        lutSize = size.toFloat()
-        lutIntensity = intensity.coerceIn(0f, 1f)
-        hasLut = true
     }
 
     fun release() {
         onSurfaceDestroyed?.invoke()
         surfaceTexture?.release()
         surfaceTexture = null
-        if (oesTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(oesTextureId), 0)
-            oesTextureId = 0
+        for (old in gridCells) {
+            if (old.lutTexId != 0) GLES30.glDeleteTextures(1, intArrayOf(old.lutTexId), 0)
         }
-        if (lutTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(lutTextureId), 0)
-            lutTextureId = 0
-        }
-        if (dummyLutTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(dummyLutTextureId), 0)
-            dummyLutTextureId = 0
-        }
-        if (program != 0) {
-            GLES30.glDeleteProgram(program)
-            program = 0
-        }
+        gridCells.clear()
+        if (oesTextureId != 0) { GLES30.glDeleteTextures(1, intArrayOf(oesTextureId), 0); oesTextureId = 0 }
+        if (lutTextureId != 0) { GLES30.glDeleteTextures(1, intArrayOf(lutTextureId), 0); lutTextureId = 0 }
+        if (dummyLutTextureId != 0) { GLES30.glDeleteTextures(1, intArrayOf(dummyLutTextureId), 0); dummyLutTextureId = 0 }
+        if (analysisTex != 0) { GLES30.glDeleteTextures(1, intArrayOf(analysisTex), 0); analysisTex = 0 }
+        if (analysisFbo != 0) { GLES30.glDeleteFramebuffers(1, intArrayOf(analysisFbo), 0); analysisFbo = 0 }
+        if (program != 0) { GLES30.glDeleteProgram(program); program = 0 }
     }
 
     private fun compileProgram(vsSrc: String, fsSrc: String): Int {
