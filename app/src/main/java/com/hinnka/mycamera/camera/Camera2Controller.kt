@@ -5484,6 +5484,15 @@ class Camera2Controller(private val context: Context) {
         if (!isRawCapture) {
             // 9. 静态拍照后处理质量设置
             applyStillPostProcessingSettings(builder, currentState, isCapture)
+        } else {
+            // Ensure Qualcomm/Android HAL computes an accurate LensShadingMap for DngCreator OpcodeGainMap
+            // without altering raw Bayer sensor pixels.
+            selectBestMode(
+                availableShadingModes,
+                CaptureRequest.SHADING_MODE_HIGH_QUALITY,
+                CaptureRequest.SHADING_MODE_FAST,
+                CaptureRequest.SHADING_MODE_OFF
+            )?.let { builder.set(CaptureRequest.SHADING_MODE, it) }
         }
 
         // 10. 统计信息设置

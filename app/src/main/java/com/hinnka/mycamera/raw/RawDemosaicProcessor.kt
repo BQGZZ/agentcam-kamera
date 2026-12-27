@@ -69,16 +69,30 @@ class RawDemosaicProcessor private constructor() {
             val srcH = data.height
             if (srcW <= 0 || srcH <= 0) return@use null
 
-            val step = (maxOf(srcW, srcH) / maxEdge.coerceAtLeast(256)).coerceAtLeast(1)
+            val crop = data.defaultCrop?.takeIf {
+                it.size >= 4 && it[0] >= 0 && it[1] >= 0 && it[2] > it[0] && it[3] > it[1] &&
+                    it[2] <= srcW && it[3] <= srcH
+            }
+            val cropL = crop?.get(0) ?: 0
+            val cropT = crop?.get(1) ?: 0
+            val cropW = (crop?.get(2) ?: srcW) - cropL
+            val cropH = (crop?.get(3) ?: srcH) - cropT
+
+            val step = (maxOf(cropW, cropH) / maxEdge.coerceAtLeast(256)).coerceAtLeast(1)
             val alignedStep = if (data.samplesPerPixel == 1) (step + 1) and 1.inv() else step
             val safeStep = alignedStep.coerceAtLeast(if (data.samplesPerPixel == 1) 2 else 1)
-            val outW = (srcW / safeStep).coerceAtLeast(1)
-            val outH = (srcH / safeStep).coerceAtLeast(1)
+            val outW = (cropW / safeStep).coerceAtLeast(1)
+            val outH = (cropH / safeStep).coerceAtLeast(1)
 
             val shortBuf = data.rawData.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
             val invWhite = 1f / data.whiteLevel.coerceAtLeast(1f)
-            val wb = data.whiteBalance
             val ccm = data.colorMatrix
+            // CameraToPCS (baked into colorMatrix) already applies 1 / AsShotNeutral white balance.
+            // Clamp raw sensor RGB to cameraWhite per Adobe DNG Spec so clipped highlights stay neutral white
+            // instead of turning pink/magenta.
+            val cwR = data.cameraWhite.getOrElse(0) { 1f }.takeIf { it.isFinite() && it > 1e-4f } ?: 1f
+            val cwG = data.cameraWhite.getOrElse(1) { 1f }.takeIf { it.isFinite() && it > 1e-4f } ?: 1f
+            val cwB = data.cameraWhite.getOrElse(2) { 1f }.takeIf { it.isFinite() && it > 1e-4f } ?: 1f
             val exposureScale = 2.0.pow(data.baselineExposure.toDouble()).toFloat().coerceIn(0.125f, 8f)
             val pixels = IntArray(outW * outH)
 
@@ -94,31 +108,36 @@ class RawDemosaicProcessor private constructor() {
             }
 
             for (oy in 0 until outH) {
-                val sy = (oy * safeStep).coerceAtMost(srcH - 2).coerceAtLeast(0)
+                val sy = (cropT + oy * safeStep).coerceAtMost(srcH - 2).coerceAtLeast(0)
                 val rowBase = sy * srcW
                 val outRow = oy * outW
                 for (ox in 0 until outW) {
-                    val sx = (ox * safeStep).coerceAtMost(srcW - 2).coerceAtLeast(0)
-                    val camR: Float
-                    val camG: Float
-                    val camB: Float
+                    val sx = (cropL + ox * safeStep).coerceAtMost(srcW - 2).coerceAtLeast(0)
+                    val rawR: Float
+                    val rawG: Float
+                    val rawB: Float
                     if (data.samplesPerPixel >= 3) {
                         val idx = (rowBase + sx) * 3
-                        camR = (shortBuf.get(idx).toInt() and 0xFFFF) * invWhite
-                        camG = (shortBuf.get(idx + 1).toInt() and 0xFFFF) * invWhite
-                        camB = (shortBuf.get(idx + 2).toInt() and 0xFFFF) * invWhite
+                        rawR = (shortBuf.get(idx).toInt() and 0xFFFF) * invWhite
+                        rawG = (shortBuf.get(idx + 1).toInt() and 0xFFFF) * invWhite
+                        rawB = (shortBuf.get(idx + 2).toInt() and 0xFFFF) * invWhite
                     } else {
                         val base = (sy and 1.inv()) * srcW + (sx and 1.inv())
-                        camR = (shortBuf.get(base + rOff).toInt() and 0xFFFF) * invWhite * wb[0]
-                        val g1 = (shortBuf.get(base + g1Off).toInt() and 0xFFFF) * invWhite * wb[1]
-                        val g2 = (shortBuf.get(base + g2Off).toInt() and 0xFFFF) * invWhite * wb[2]
-                        camG = 0.5f * (g1 + g2)
-                        camB = (shortBuf.get(base + bOff).toInt() and 0xFFFF) * invWhite * wb[3]
+                        rawR = (shortBuf.get(base + rOff).toInt() and 0xFFFF) * invWhite
+                        val g1 = (shortBuf.get(base + g1Off).toInt() and 0xFFFF) * invWhite
+                        val g2 = (shortBuf.get(base + g2Off).toInt() and 0xFFFF) * invWhite
+                        rawG = 0.5f * (g1 + g2)
+                        rawB = (shortBuf.get(base + bOff).toInt() and 0xFFFF) * invWhite
                     }
 
-                    val linR = (ccm[0] * camR + ccm[1] * camG + ccm[2] * camB) * exposureScale
-                    val linG = (ccm[3] * camR + ccm[4] * camG + ccm[5] * camB) * exposureScale
-                    val linB = (ccm[6] * camR + ccm[7] * camG + ccm[8] * camB) * exposureScale
+                    // DNG Spec highlight clamp before CameraToPCS (prevents magenta highlights & double-WB)
+                    val camR = rawR.coerceAtMost(cwR)
+                    val camG = rawG.coerceAtMost(cwG)
+                    val camB = rawB.coerceAtMost(cwB)
+
+                    val linR = ((ccm[0] * camR + ccm[1] * camG + ccm[2] * camB) * exposureScale).coerceAtLeast(0f)
+                    val linG = ((ccm[3] * camR + ccm[4] * camG + ccm[5] * camB) * exposureScale).coerceAtLeast(0f)
+                    val linB = ((ccm[6] * camR + ccm[7] * camG + ccm[8] * camB) * exposureScale).coerceAtLeast(0f)
 
                     val mapped = if (engine == RawRenderingEngine.PbrNeutral) {
                         PbrNeutralToneShader.apply(linR, linG, linB)

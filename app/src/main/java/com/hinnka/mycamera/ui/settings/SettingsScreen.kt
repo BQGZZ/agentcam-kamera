@@ -153,8 +153,8 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column {
-                                    Text("离线场景偏好库", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("拍摄工作流预设（管怎么拍，不改滤镜）", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                     Text(
                                         text = "当前：${settings.activeScenePreset.titleZh}（${settings.activeScenePreset.subtitleZh}）",
                                         fontSize = 12.sp,

@@ -530,7 +530,18 @@ Java_com_hinnka_mycamera_raw_RawDemosaicProcessor_processDngNative(
     negative->SynchronizeMetadata();
     negative->BuildStage2Image(host);
 
-    const dng_image *image = negative->Stage2Image();
+    // Run full Adobe DNG SDK Stage 3 pipeline: applies OpcodeList2 (GainMap Lens Shading Correction),
+    // Adobe high-quality Bayer demosaicing, and OpcodeList3 (WarpRectilinear / FixVignetteRadial).
+    bool builtStage3 = false;
+    try {
+      negative->BuildStage3Image(host);
+      builtStage3 = (negative->Stage3Image() != nullptr);
+    } catch (const dng_exception &stage3Ex) {
+      LOGE("processDngNative: BuildStage3Image failed (code=%d), falling back to Stage2",
+           static_cast<int>(stage3Ex.ErrorCode()));
+    }
+
+    const dng_image *image = builtStage3 ? negative->Stage3Image() : negative->Stage2Image();
     if (!image) {
       image = negative->Stage1Image();
     }
@@ -554,9 +565,37 @@ Java_com_hinnka_mycamera_raw_RawDemosaicProcessor_processDngNative(
       return nullptr;
     }
 
-    dng_pixel_buffer pixelBuffer(bounds, 0, static_cast<uint32>(samplesPerPixel),
-                                 ttShort, pcInterleaved, rawPtr);
-    image->Get(pixelBuffer);
+    const size_t sampleCount = static_cast<size_t>(width) * static_cast<size_t>(height) *
+                               static_cast<size_t>(samplesPerPixel);
+    auto *out16 = static_cast<uint16_t *>(rawPtr);
+    if (image->PixelType() == ttFloat) {
+      std::vector<float> floatBuf(sampleCount);
+      dng_pixel_buffer pixelBuffer(bounds, 0, static_cast<uint32>(samplesPerPixel),
+                                   ttFloat, pcInterleaved, floatBuf.data());
+      image->Get(pixelBuffer);
+      const float blackNorm = builtStage3
+                                  ? (static_cast<float>(negative->Stage3BlackLevel()) / 65535.0f)
+                                  : 0.0f;
+      const float invSpan = (1.0f - blackNorm > 1e-5f) ? (65535.0f / (1.0f - blackNorm)) : 65535.0f;
+      for (size_t i = 0; i < sampleCount; ++i) {
+        const float v = std::max(0.0f, floatBuf[i] - blackNorm) * invSpan;
+        out16[i] = static_cast<uint16_t>(std::min(65535.0f, v + 0.5f));
+      }
+    } else {
+      dng_pixel_buffer pixelBuffer(bounds, 0, static_cast<uint32>(samplesPerPixel),
+                                   ttShort, pcInterleaved, rawPtr);
+      image->Get(pixelBuffer);
+      const uint16_t black16 = builtStage3 ? negative->Stage3BlackLevel() : 0;
+      if (black16 > 0 && black16 < 65535) {
+        const float scale = 65535.0f / static_cast<float>(65535 - black16);
+        for (size_t i = 0; i < sampleCount; ++i) {
+          const int shifted = static_cast<int>(out16[i]) - static_cast<int>(black16);
+          out16[i] = (shifted <= 0)
+                         ? 0
+                         : static_cast<uint16_t>(std::min(65535.0f, shifted * scale + 0.5f));
+        }
+      }
+    }
 
     jobject rawDataBuffer = env->NewDirectByteBuffer(rawPtr, static_cast<jlong>(totalBytes));
     if (!rawDataBuffer) {
@@ -650,7 +689,12 @@ Java_com_hinnka_mycamera_raw_RawDemosaicProcessor_processDngNative(
                                ? mapDngCfaPattern(negative->GetMosaicInfo())
                                : 0;
     const int rotation = tiffOrientationToRotationDegrees(negative->BaseOrientation().GetTIFF());
-    const float baselineExposure = static_cast<float>(negative->BaselineExposure());
+    const double stage3Gain = builtStage3 ? negative->Stage3Gain() : 1.0;
+    const float stage3GainEv =
+        (stage3Gain > 1e-6 && std::isfinite(stage3Gain))
+            ? static_cast<float>(std::log2(stage3Gain))
+            : 0.0f;
+    const float baselineExposure = static_cast<float>(negative->BaselineExposure()) + stage3GainEv;
     const float shadowScale = static_cast<float>(negative->ShadowScale());
     const float exposureBias =
         (exif && exif->fExposureBiasValue.IsValid())
