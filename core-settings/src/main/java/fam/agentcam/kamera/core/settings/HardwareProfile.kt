@@ -20,10 +20,15 @@ enum class MeteringHint {
 }
 
 /**
- * Hardware-only shooting profile shared across Snap and Pro modes.
+ * Hardware-only shooting snapshot applied once to the currently active mode.
  *
- * Strictly binds focal length & exposure/hardware strategy ONLY — never binds color LUT/recipes
- * so honest color choice stays 100% independent of optical/exposure setup.
+ * Binds focal length & physical/exposure parameters ONLY — never binds color LUT/recipes.
+ * Applying a snapshot to Snap or Pro does NOT merge or overwrite the other mode's persisted
+ * settings (each mode keeps its own independent settings baseline).
+ *
+ * Product positioning (AGENT_CHARTER): shooting profiles anchor the *physical visual language*
+ * of a Session/series (perspective, depth of field, shutter time feel, WB baseline), not dynamic
+ * anti-blur guarantees. Dynamic anti-blur / exposure safety belongs to the host (Agent).
  */
 data class HardwareProfile(
     @SerializedName("id") val id: String,
