@@ -7,6 +7,8 @@
 
 - **文档导航**：整体系统结构图与 8 大相机技术域迭代蓝图见 [`ARCHITECTURE.md`](ARCHITECTURE.md)；Antigravity × Kimi Claw 双 Agent 协作与分支规范见 [`AGENTS.md`](AGENTS.md)；上游净室审计见 [`UPSTREAM_AUDIT.md`](UPSTREAM_AUDIT.md)。
 
+> **2026-12-28 路线与最高纲领修订（优先阅读）**：仓库所有者已确认 **托管凌驾于一切之上的 Agent-First 纲领**（滤镜均量 → 预设修正量 → 托管再判断与总量纠正）、普通/专业双模式托管层级、H2B 持续托管与手调分项退出、H3C 不弹窗全量摘要、模式独立设置与“文件统一存放 / 软件内阅览区分”规则。完整契约与修订后的执行顺序见 [`AGENT_CHARTER.md`](AGENT_CHARTER.md)。本文 §6 版本顺序与早期交接单 Step 4.2–4.4 中与之冲突的安排（例如先解禁 2048/2800 再做 GPU 烘焙、直接在将退出的 CPU Stage3 热路径替换高光截断等）由 `AGENT_CHARTER.md` 的修订顺序取代。
+
 ---
 
 ## 0. 基线与目标平台
