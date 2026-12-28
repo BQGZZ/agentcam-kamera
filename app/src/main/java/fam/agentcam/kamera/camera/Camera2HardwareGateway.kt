@@ -6,7 +6,6 @@ import fam.agentcam.kamera.core.capture.CameraHardwareGateway
 import fam.agentcam.kamera.core.capture.HardwareCameraReadout
 import fam.agentcam.kamera.core.capture.KameraFlashMode
 import fam.agentcam.kamera.core.settings.HardwareProfile
-import fam.agentcam.kamera.core.settings.MeteringHint
 import kotlin.math.roundToInt
 
 /**
@@ -130,7 +129,9 @@ class Camera2HardwareGateway(
             controller.setShutterSpeedAuto(true)
         }
 
-        controller.setRawMinShutterSpeedNs(profile.shutterFloorNs ?: 0L)
+        // Profiles never write the legacy RAW-only shutter override (ignored by preview/JPG and
+        // historically snapped RAW exposure time toward a fixed value); clear stale values too.
+        controller.setRawMinShutterSpeedNs(ProfileHardwareMapping.PROFILE_LEGACY_RAW_SHUTTER_OVERRIDE_NS)
 
         if (profile.manualWbKelvin != null) {
             controller.setAwbTemperature(profile.manualWbKelvin!!)
@@ -149,12 +150,7 @@ class Camera2HardwareGateway(
             }
         }
 
-        val metering = when (profile.meteringHint) {
-            MeteringHint.CENTER -> MeteringMode.CENTER_WEIGHTED
-            MeteringHint.HIGHLIGHT_PROTECT -> MeteringMode.SPOT
-            MeteringHint.MATRIX, MeteringHint.FACE_PRIORITY -> MeteringMode.AVERAGE
-        }
-        controller.setMeteringMode(metering)
+        controller.setMeteringMode(ProfileHardwareMapping.meteringModeForHint(profile.meteringHint))
     }
 
     override fun setZoomRatio(ratio: Float) {
