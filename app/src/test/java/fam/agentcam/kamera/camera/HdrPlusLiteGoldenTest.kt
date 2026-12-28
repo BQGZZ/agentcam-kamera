@@ -51,7 +51,7 @@ class HdrPlusLiteGoldenTest {
             for (li in actualLevels.indices) {
                 val actual = actualLevels[li]
                 val lv = lvArr.get(li).asJsonObject
-                assertEquals(actual.level, lv.get("level").asInt)
+                assertEquals(name, actual.level, lv.get("level").asInt)
                 assertEquals(actual.downsampleFromBayer, lv.get("downsampleFromBayer").asInt)
                 assertEquals(actual.planeWidth, lv.get("planeWidth").asInt)
                 assertEquals(actual.planeHeight, lv.get("planeHeight").asInt)

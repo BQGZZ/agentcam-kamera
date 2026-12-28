@@ -81,8 +81,8 @@
           "level": 2, "downsampleFromBayer": 8, "planeWidth": 512, "planeHeight": 384, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 63, "rows": 47, "totalTiles": 2961,
           "sampledTiles": [
             {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
-            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
-            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
             {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 3840, "originBayerY": 2944, "tileRectBayer": [3840,2944,128,128]},
             {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 3904, "originBayerY": 2944, "tileRectBayer": [3904,2944,128,128]},
             {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 3968, "originBayerY": 2944, "tileRectBayer": [3968,2944,128,128]}
@@ -181,11 +181,11 @@
           "level": 2, "downsampleFromBayer": 8, "planeWidth": 1024, "planeHeight": 768, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 127, "rows": 95, "totalTiles": 12065,
           "sampledTiles": [
             {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
-            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
-            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
-            {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 7680, "originBayerY": 5888, "tileRectBayer": [7680,5888,256,256]},
-            {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 7808, "originBayerY": 5888, "tileRectBayer": [7808,5888,256,256]},
-            {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 7936, "originBayerY": 5888, "tileRectBayer": [7936,5888,256,256]}
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 12062, "col": 124, "row": 94, "originBayerX": 7936, "originBayerY": 6016, "tileRectBayer": [7936,6016,128,128]},
+            {"flatIndex": 12063, "col": 125, "row": 94, "originBayerX": 8000, "originBayerY": 6016, "tileRectBayer": [8000,6016,128,128]},
+            {"flatIndex": 12064, "col": 126, "row": 94, "originBayerX": 8064, "originBayerY": 6016, "tileRectBayer": [8064,6016,128,128]}
           ]
         },
         {
@@ -194,9 +194,9 @@
             {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
             {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
             {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
-            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 3584, "originBayerY": 2816, "tileRectBayer": [3584,2816,256,256]},
-            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 3712, "originBayerY": 2816, "tileRectBayer": [3712,2816,256,256]},
-            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 3840, "originBayerY": 2816, "tileRectBayer": [3840,2816,256,256]}
+            {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 7680, "originBayerY": 5888, "tileRectBayer": [7680,5888,256,256]},
+            {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 7808, "originBayerY": 5888, "tileRectBayer": [7808,5888,256,256]},
+            {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 7936, "originBayerY": 5888, "tileRectBayer": [7936,5888,256,256]}
           ]
         }
       ]
