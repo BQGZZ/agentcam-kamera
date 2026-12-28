@@ -229,7 +229,7 @@ flowchart LR
 ### 3.8 零丢图存储、Studio 非破坏性版本栈、插件与安全合规底座
 
 - **现有代码落点**：[`OfflineGate.kt`](core-settings/src/main/java/fam/agentcam/kamera/core/settings/OfflineGate.kt)、[`ReliableCapturePipeline.kt`](core-capture/src/main/java/fam/agentcam/kamera/core/capture/ReliableCapturePipeline.kt)、[`CapturePersistService.kt`](core-capture/src/main/java/fam/agentcam/kamera/core/capture/CapturePersistService.kt)、[`ScopedMediaCaptureStore.kt`](core-capture/src/main/java/fam/agentcam/kamera/core/capture/ScopedMediaCaptureStore.kt)、[`AgentStudioDatabase.kt`](core-capture/src/main/java/fam/agentcam/kamera/core/capture/AgentStudioDatabase.kt)、[`SessionGrouper.kt`](core-capture/src/main/java/fam/agentcam/kamera/core/capture/SessionGrouper.kt)、[`PluginBundleManifest.kt`](core-plugin/src/main/java/fam/agentcam/kamera/core/plugin/PluginBundleManifest.kt)、[`REUSE.toml`](REUSE.toml)。
-- **0.2.2 现状边界**：`androidTest` 有 3 个过期损坏测试且 CI 未编译（`ENG-01`）；孤儿文件 [`BokehPassTiming.kt`](app/src/main/java/fam/agentcam/kamera/processor/BokehPassTiming.kt)（`ENG-02`）；Studio 导出上限 `2800px`。
+- **0.2.2 现状边界**：`androidTest` 曾遗留过期损坏测试且 CI 未编译（`ENG-01`，已在 `0.2.3` 清理）；孤儿文件 `BokehPassTiming.kt`（`ENG-02`，已在 `0.2.3` 清理）；Studio 导出上限 `2800px`。
 - **迭代路径**：
   - `0.2.3`：清理 `androidTest` 与孤儿文件、CI 补齐 `compileDebugAndroidTestKotlin`、增加多帧写盘防覆盖保护。
   - `0.3.0`：多帧先合并再单次原子落盘；Studio 解除 `2800px` 导出截断并切 GPU FP16 烘焙。
