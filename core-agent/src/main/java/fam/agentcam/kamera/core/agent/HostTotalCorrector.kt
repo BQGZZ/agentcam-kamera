@@ -8,7 +8,11 @@ import kotlin.math.roundToInt
 
 /**
  * Layer 3 local solver: re-judges scene color & elements on top of [FilterMean] (滤镜均量) and
- * [PresetDelta] (预设修正量) to produce a total-amount correction ([HostPlan]).
+ * [PresetDelta] (预设修正量，即预设完整 8 项调色参数组) to produce a total-amount correction ([HostPlan]).
+ *
+ * Charter v2 §1.1: PresetDelta is the single source of preset color parameters (no extra baseRecipe
+ * stacking) and never writes EV/ISO/shutter/aperture. Exposure EV comes only from scene re-judgement
+ * and IntentSpec.intentTag.
  *
  * Used directly as the SIMPLE_LOCAL (Snap) deterministic corrector, and as the mandatory local
  * safety clamp for LLM-proposed plans in LLM_ASSISTED (Pro) mode.
@@ -24,7 +28,6 @@ object HostTotalCorrector {
         scene: SceneSignals,
         intent: IntentSpec,
         hw: HardwareEnvelope,
-        baseRecipe: ColorRecipe? = null,
     ): HostPlan {
         val rationales = mutableListOf<String>()
         val tag = intent.intentTag
@@ -68,8 +71,8 @@ object HostTotalCorrector {
                 rationales += if (deltaEv < 0f) "无明显主体，全局高光保护测光" else "无明显主体，暗部补偿测光"
             }
         }
-        val combinedDeltaEv = deltaEv + hostFinite(preset.evBias, 0f)
-        val targetEvSteps = (hw.currentExposureCompSteps + (combinedDeltaEv / evStep).roundToInt())
+        // Charter v2 §1.1: color presets never write EV; EV comes only from scene re-judgement + intent.
+        val targetEvSteps = (hw.currentExposureCompSteps + (deltaEv / evStep).roundToInt())
             .coerceIn(evMin, evMax)
         val actualEv = (targetEvSteps - hw.currentExposureCompSteps) * evStep
         if (kotlin.math.abs(actualEv) >= 0.05f) {
@@ -145,15 +148,15 @@ object HostTotalCorrector {
         var targetWbKelvin: Int? = null
         var lutIntensity = hostFinite(filter.baseLutMix + preset.lutMixBias, 1f).coerceIn(0f, 1f)
 
-        val seedRecipe = baseRecipe ?: ColorRecipe.IDENTITY.copy(baseLutId = filter.lookId)
-        var temperature = seedRecipe.temperature + preset.temperature
-        var tint = seedRecipe.tint + preset.tint
-        var contrast = seedRecipe.contrast + preset.contrast
-        var highlights = seedRecipe.highlights + preset.highlights
-        var shadows = seedRecipe.shadows + preset.shadows
-        var saturation = seedRecipe.saturation + preset.saturation
-        var fade = seedRecipe.fade + preset.fade
-        var grain = seedRecipe.grain + preset.grain
+        // Single source of truth for the 8 preset color parameters (no baseRecipe double-add).
+        var temperature = preset.temperature
+        var tint = preset.tint
+        var contrast = preset.contrast
+        var highlights = preset.highlights
+        var shadows = preset.shadows
+        var saturation = preset.saturation
+        var fade = preset.fade
+        var grain = preset.grain
 
         val dominance = hostFinite(scene.weirdLightDominance, 0f).coerceIn(0f, 1f)
         if (tag == IntentSpec.INTENT_NEUTRALIZE_LIGHT) {
@@ -167,7 +170,9 @@ object HostTotalCorrector {
             val keepFactor = (if (tag == IntentSpec.INTENT_AMBIENCE_KEEP) 1f - 0.25f * dominance else 1f - 0.5f * dominance)
                 .coerceIn(0.35f, 1f)
             lutIntensity *= keepFactor
-            saturation *= (1f - 0.4f * dominance)
+            // Renderers compute satFactor = max(0, 1 + saturation); scale satFactor itself so negative
+            // (desaturated) saturation also loses chroma instead of moving back toward color.
+            saturation = ((1f + saturation) * (1f - 0.4f * dominance)).coerceAtLeast(0f) - 1f
             rationales += "保留现场灯光氛围：开启怪光保护，软衰减 LUT 与饱和度防止彩色高光溢出变脏"
         }
 
@@ -184,7 +189,7 @@ object HostTotalCorrector {
         }
 
         val finalRecipe = sanitizeHostRecipe(
-            seedRecipe.copy(
+            ColorRecipe.IDENTITY.copy(
                 temperature = temperature,
                 tint = tint,
                 contrast = contrast,
@@ -193,7 +198,7 @@ object HostTotalCorrector {
                 saturation = saturation,
                 fade = fade,
                 grain = grain,
-                baseLutId = seedRecipe.baseLutId ?: filter.lookId,
+                baseLutId = filter.lookId,
             )
         )
 

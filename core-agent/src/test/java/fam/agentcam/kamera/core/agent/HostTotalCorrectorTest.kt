@@ -107,6 +107,51 @@ class HostTotalCorrectorTest {
     }
 
     @Test
+    fun presetDeltaNeverCarriesEvBiasOrShiftsExposureEv() {
+        assertTrue(PresetDelta::class.java.declaredFields.none { it.name == "evBias" })
+        val scene = SceneSignals(meanLuma = 0.55f, subjectLuma = 0.3f, highlightClippedFraction = 0.05f)
+        val plain = HostTotalCorrector.computeLocalPlan(FilterMean(), PresetDelta(), scene, IntentSpec(), defaultHw)
+        val colored = HostTotalCorrector.computeLocalPlan(
+            FilterMean(),
+            PresetDelta(temperature = 0.8f, tint = -0.5f, contrast = 0.9f, highlights = -0.7f, shadows = 0.6f, saturation = 0.9f, fade = 0.4f, grain = 0.5f),
+            scene, IntentSpec(), defaultHw,
+        )
+        assertEquals(plain.exposureCompSteps, colored.exposureCompSteps)
+        assertEquals(plain.strategy, colored.strategy)
+        assertEquals(plain.isoCeiling, colored.isoCeiling)
+    }
+
+    @Test
+    fun presetIsSingleSourceOfColorParamsAndBaseLut() {
+        val filter = FilterMean(lookId = "cc", baseLutMix = 0.8f)
+        val preset = PresetDelta(saturation = -0.5f, temperature = 0.2f, lutMixBias = 0.1f)
+        val plan = HostTotalCorrector.computeLocalPlan(filter, preset, SceneSignals(meanLuma = 0.5f), IntentSpec(), defaultHw)
+        assertEquals("cc", plan.selectedLookId)
+        assertEquals("cc", plan.recipe.baseLutId)
+        assertEquals(-0.5f, plan.recipe.saturation, 1e-4f)
+        assertEquals(0.2f, plan.recipe.temperature, 1e-4f)
+        assertEquals(0.9f, plan.lutIntensity, 1e-4f)
+    }
+
+    @Test
+    fun weirdLightScalesSaturationFactorWithoutLiftingNegativeSaturation() {
+        val weird = SceneSignals(meanLuma = 0.5f, isWeirdLight = true, weirdLightDominance = 1.0f)
+
+        // saturation = -1.0 is pure B&W (satFactor=0); must remain pure B&W instead of gaining 0.4 chroma
+        val mono = HostTotalCorrector.computeLocalPlan(FilterMean(), PresetDelta(saturation = -1.0f), weird, IntentSpec(), defaultHw)
+        assertEquals(-1.0f, mono.recipe.saturation, 1e-4f)
+
+        // saturation = -0.5 (satFactor=0.5) must move to LESS chroma: satFactor=0.5*0.6=0.3 -> saturation=-0.7
+        val muted = HostTotalCorrector.computeLocalPlan(FilterMean(), PresetDelta(saturation = -0.5f), weird, IntentSpec(), defaultHw)
+        assertEquals(-0.7f, muted.recipe.saturation, 1e-4f)
+        assertTrue(muted.recipe.saturation < -0.5f)
+
+        // Positive saturation also decreases
+        val boosted = HostTotalCorrector.computeLocalPlan(FilterMean(), PresetDelta(saturation = 0.6f), weird, IntentSpec(), defaultHw)
+        assertTrue(boosted.recipe.saturation < 0.6f)
+    }
+
+    @Test
     fun neutralizeLightSetsSceneKelvinAndDisablesWeirdGuard() {
         val plan = HostTotalCorrector.computeLocalPlan(
             FilterMean(), PresetDelta(),

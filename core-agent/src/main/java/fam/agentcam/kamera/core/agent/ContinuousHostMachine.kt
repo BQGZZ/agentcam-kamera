@@ -89,7 +89,10 @@ object ContinuousHostMachine {
             startedAtMs = nowMs,
         )
 
-    /** H2B: hand over specific manually-touched channels to USER; never spam duplicate notes. */
+    /**
+     * H2B: hand over specific manually-touched channels to USER; never spam duplicate notes.
+     * H3C: the summary note always lists ALL USER-held channels (not only newly added ones).
+     */
     fun onUserManualTouch(state: HostSessionState, params: Collection<HostParam>): HostSessionState {
         if (!state.active) return state
         val newlyHeld = params.filter { it in PARAM_LABELS && state.owners[it] != HostParamOwner.USER }
@@ -97,7 +100,10 @@ object ContinuousHostMachine {
         val nextOwners = state.owners.toMutableMap().apply {
             newlyHeld.forEach { put(it, HostParamOwner.USER) }
         }
-        val labels = newlyHeld.map { PARAM_LABELS.getValue(it) }.joinToString("、")
+        val labels = HostParam.entries
+            .filter { nextOwners[it] == HostParamOwner.USER }
+            .map { PARAM_LABELS.getValue(it) }
+            .joinToString("、")
         val updatedNotes = state.summaryLines.filterNot { it.startsWith(USER_HELD_NOTE_PREFIX) } +
             "${USER_HELD_NOTE_PREFIX}${labels}"
         return state.copy(owners = nextOwners, summaryLines = updatedNotes)

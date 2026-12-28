@@ -60,8 +60,13 @@ data class FilterMean(
 )
 
 /**
- * Layer 2 of the color stack: 预设提供修正量.
- * Presets add fixed deltas on top of the filter mean regardless of scene variations.
+ * Layer 2 of the color stack: 预设提供修正量（色彩预设的固定调色参数组）.
+ *
+ * Per AGENT_CHARTER.md v2 §1.1, a color preset supplies one complete fixed parameter sheet on top
+ * of its base filter: these 8 fields ARE the preset's full color parameter group (NOT extra deltas
+ * to be stacked on a second baseRecipe). Color presets NEVER carry or write ISO / shutter /
+ * aperture / EV; exposure is decided solely by Host re-judgement and [IntentSpec.intentTag].
+ * lutMixBias is an intensity bias over FilterMean.baseLutMix (final intensity clamped to 0..1).
  */
 data class PresetDelta(
     val lutMixBias: Float = 0f,
@@ -73,7 +78,6 @@ data class PresetDelta(
     val saturation: Float = 0f,
     val fade: Float = 0f,
     val grain: Float = 0f,
-    val evBias: Float = 0f,
 )
 
 /** Re-judgement inputs: scene color + subject/element perception (distinct from camera shake). */
