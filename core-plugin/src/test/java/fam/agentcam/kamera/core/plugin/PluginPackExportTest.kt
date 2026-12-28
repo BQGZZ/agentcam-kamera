@@ -174,4 +174,26 @@ class PluginPackExportTest {
         }
         assertFalse(PluginPackParser.isSafeZipEntryName("../bad.cube"))
     }
+
+    @Test
+    fun exportEnforcesParserEntryCountLimit() {
+        // 127 recipes + manifest.json = 128 entries (parser maximum, accepted)
+        val recipes127 = (1..127).map { ColorRecipe(id = "recipe_$it", name = "风格$it") }
+        val okZip = PluginPackParser.exportPluginPackZip(
+            PluginPackExportInput(manifest = PluginPackManifest(packId = "cap128"), recipes = recipes127)
+        )
+        assertEquals(128, entryNames(okZip).size)
+        assertEquals(127, PluginPackParser.parseZipStream(ByteArrayInputStream(okZip)).recipes.size)
+
+        // 128 recipes + manifest.json = 129 entries -> rejected at export before writing
+        val recipes128 = (1..128).map { ColorRecipe(id = "recipe_$it", name = "风格$it") }
+        try {
+            PluginPackParser.exportPluginPackZip(
+                PluginPackExportInput(manifest = PluginPackManifest(packId = "cap129"), recipes = recipes128)
+            )
+            throw AssertionError("Expected entry count ceiling failure")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message!!.contains("entry count"))
+        }
+    }
 }
