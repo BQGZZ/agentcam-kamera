@@ -161,7 +161,7 @@ data class ColorRecipe(
             val r = (rgb[0].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
             val g = (rgb[1].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
             val b = (rgb[2].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-            return (0xFF shl 24) or (r shl 16) or (g shl 8) or bi
+            return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
     }
 }
