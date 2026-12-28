@@ -138,7 +138,8 @@ object PluginPackParser {
 
         for (r in recipesDistinct) {
             require(r.id.isNotBlank()) { "Recipe id must not be blank" }
-            require(r.baseLutId == null || r.baseLutId.isNotBlank()) { "Recipe baseLutId must not be blank string" }
+            val baseLut = r.baseLutId
+            require(baseLut == null || baseLut.isNotBlank()) { "Recipe baseLutId must not be blank string" }
         }
 
         val cleanManifest = input.manifest.copy(
