@@ -43,3 +43,9 @@ path = ["app/src/main/assets/**", "app/src/debug/assets/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "AgentKamera Contributors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["*.md", "docs/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AgentKamera Contributors"
+SPDX-License-Identifier = "Apache-2.0"
