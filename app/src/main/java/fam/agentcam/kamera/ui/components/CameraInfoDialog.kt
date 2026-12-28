@@ -7,29 +7,48 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import fam.agentcam.kamera.ui.theme.AccentColor
 import fam.agentcam.kamera.camera.CameraInfo
+import fam.agentcam.kamera.camera.DeviceHardwareProbeCollector
+import fam.agentcam.kamera.camera.DeviceHardwareProbeReport
+import fam.agentcam.kamera.ui.theme.AccentColor
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CameraInfoDialog(
     cameras: List<CameraInfo>,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var probeReport by remember { mutableStateOf<DeviceHardwareProbeReport?>(null) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        probeReport = withContext(Dispatchers.IO) {
+            runCatching { DeviceHardwareProbeCollector.collect(context) }.getOrNull()
+        }
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.8f)
+                .fillMaxHeight(0.85f)
                 .padding(16.dp),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A))
@@ -50,23 +69,57 @@ fun CameraInfoDialog(
                 ) {
                     // 标题
                     Text(
-                        text = "摄像头信息",
+                        text = "摄像头信息与硬件探测",
                         color = Color.White,
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
 
                     Text(
-                        text = "设备: ${Build.MANUFACTURER} ${Build.MODEL}",
+                        text = "设备: ${Build.MANUFACTURER} ${Build.MODEL}" +
+                            (probeReport?.socModel?.let { " ($it)" } ?: ""),
                         color = Color.Gray,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(bottom = 16.dp)
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
+
+                    probeReport?.let { report ->
+                        val anyRaw = report.cameras.any { it.supportsRaw }
+                        val anyReprocess = report.cameras.any {
+                            it.supportsYuvReprocessing || it.supportsPrivateReprocessing
+                        }
+                        val anyLlb = report.cameras.any { it.supportsLowLightBoostAe }
+                        val headroomText = report.thermal.thermalHeadroom10s?.let {
+                            String.format(Locale.US, "%.2f", it)
+                        } ?: "N/A"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.06f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "ADPF 温控: ${report.thermal.currentStatusName} (10s余量=$headroomText)",
+                                    color = AccentColor,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                Text(
+                                    text = "探测镜头: ${report.cameras.size} | RAW=${if (anyRaw) "Y" else "N"} | Reprocess=${if (anyReprocess) "Y" else "N"} | LLB-AE=${if (anyLlb) "Y" else "N"}",
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                    }
 
                     HorizontalDivider(color = Color.DarkGray, thickness = 1.dp)
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     // 摄像头列表
                     Column(
@@ -84,7 +137,50 @@ fun CameraInfoDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    exportFeedback?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = AccentColor,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 导出硬件能力 JSON（GAP-06）
+                    OutlinedButton(
+                        enabled = !isExporting,
+                        onClick = {
+                            isExporting = true
+                            exportFeedback = "正在采集并导出..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    val fresh = DeviceHardwareProbeCollector.collect(context)
+                                    probeReport = fresh
+                                    DeviceHardwareProbeCollector.exportReportToDownloads(context, fresh)
+                                }
+                                exportFeedback = result.fold(
+                                    onSuccess = { name -> "已导出至 Downloads/$name" },
+                                    onFailure = { err -> "导出失败: ${err.message ?: err.javaClass.simpleName}" },
+                                )
+                                isExporting = false
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(22.dp),
+                    ) {
+                        Text(
+                            text = if (isExporting) "导出中..." else "导出硬件探测 JSON (GAP-06)",
+                            fontSize = 13.sp,
+                            color = AccentColor,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // 关闭按钮
                     Button(

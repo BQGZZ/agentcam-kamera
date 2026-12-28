@@ -1502,6 +1502,8 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
 
             try {
                 // Phase 1: Stage raw/jpg frames immediately & release every Camera2 SafeImage buffer fast!
+                // ALG-02 pre-merge guard: prevent multi-frame bursts from silently overwriting $stem.jpg/.dng.
+                val stagingGuard = fam.agentcam.kamera.camera.MultiFrameStagingGuard(stem)
                 for (frame in photo.frames) {
                     frame.image.use { safeImage ->
                         when (safeImage.format) {
@@ -1509,61 +1511,74 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                                 val buffer = safeImage.planes.firstOrNull()?.buffer ?: return@use
                                 val bytes = ByteArray(buffer.remaining())
                                 buffer.get(bytes)
-                                val rawJpgFile = File(stagingDir, "$stem.jpg")
+                                val slot = stagingGuard.nextJpgSlot()
+                                val rawJpgFile = File(stagingDir, slot.fileName)
                                 FileOutputStream(rawJpgFile).use { out ->
                                     out.write(bytes)
                                     out.fd.sync()
                                 }
-                                stagedJpgFile = rawJpgFile
-                                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                companionBitmap = decoded?.let { bmp ->
-                                    val orient = runCatching {
-                                        ExifInterface(bytes.inputStream()).getAttributeInt(
-                                            ExifInterface.TAG_ORIENTATION,
-                                            ExifInterface.ORIENTATION_NORMAL,
-                                        )
-                                    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-                                    rotateBitmapByExif(bmp, orient)
+                                if (slot.isPrimary) {
+                                    stagedJpgFile = rawJpgFile
+                                    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    companionBitmap = decoded?.let { bmp ->
+                                        val orient = runCatching {
+                                            ExifInterface(bytes.inputStream()).getAttributeInt(
+                                                ExifInterface.TAG_ORIENTATION,
+                                                ExifInterface.ORIENTATION_NORMAL,
+                                            )
+                                        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                                        rotateBitmapByExif(bmp, orient)
+                                    }
+                                    captureExifMeta = buildCaptureExifMetadata(frame.captureResult, uiSnap, capturedAtMs, captureLocation)
                                 }
-                                captureExifMeta = buildCaptureExifMetadata(frame.captureResult, uiSnap, capturedAtMs, captureLocation)
                             }
                             ImageFormat.YUV_420_888 -> {
+                                val slot = stagingGuard.nextJpgSlot()
                                 val bmp = YuvProcessor.processAndToBitmap(
                                     image = safeImage.image,
                                     aspectRatio = null,
                                     rotation = frame.captureInfo.orientation,
                                 )
-                                companionBitmap = bmp
                                 // Zero-drop crash safety: persist ungraded JPG to staging BEFORE bake/publish
-                                val rawYuvJpg = File(stagingDir, "$stem.jpg")
+                                val rawYuvJpg = File(stagingDir, slot.fileName)
                                 runCatching {
                                     FileOutputStream(rawYuvJpg).use { out ->
                                         bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
                                         out.fd.sync()
                                     }
-                                    stagedJpgFile = rawYuvJpg
+                                    if (slot.isPrimary) {
+                                        stagedJpgFile = rawYuvJpg
+                                    }
                                 }
-                                captureExifMeta = buildCaptureExifMetadata(frame.captureResult, uiSnap, capturedAtMs, captureLocation)
+                                if (slot.isPrimary) {
+                                    companionBitmap = bmp
+                                    captureExifMeta = buildCaptureExifMetadata(frame.captureResult, uiSnap, capturedAtMs, captureLocation)
+                                } else {
+                                    bmp.recycle()
+                                }
                             }
                             ImageFormat.RAW_SENSOR, ImageFormat.RAW10, ImageFormat.RAW12 -> {
                                 val chars = frame.characteristics
                                 val result = frame.captureResult
                                 if (chars != null && result != null) {
-                                    val activeCam = cameraState.value.getCurrentCameraInfo()
-                                    val isUltraWide = (activeCam?.lensType == LensType.BACK_ULTRA_WIDE) ||
-                                        (uiSnap.equivalentFocalMm != null && uiSnap.equivalentFocalMm <= 24)
-                                    OpticalLensGeometry.fromCamera2(chars, result, isUltraWide = isUltraWide)?.let { geom ->
-                                        capturedOpticalGeometry = geom
-                                        OpticalLensGeometry.saveSidecar(appContext, stem, geom)
-                                        PLog.i(
-                                            TAG,
-                                            "RAW optical meta [$stem]: pre=${geom.preCorrectionWidth}x${geom.preCorrectionHeight} " +
-                                                "active=[${geom.activeLeft},${geom.activeTop},${geom.activeRight},${geom.activeBottom}] " +
-                                                "uw=${geom.isUltraWide} hasDist=${geom.hasNonZeroDistortion()} hasInset=${geom.hasActiveCropInset()}"
-                                        )
+                                    val slot = stagingGuard.nextDngSlot()
+                                    if (slot.isPrimary) {
+                                        val activeCam = cameraState.value.getCurrentCameraInfo()
+                                        val isUltraWide = (activeCam?.lensType == LensType.BACK_ULTRA_WIDE) ||
+                                            (uiSnap.equivalentFocalMm != null && uiSnap.equivalentFocalMm <= 24)
+                                        OpticalLensGeometry.fromCamera2(chars, result, isUltraWide = isUltraWide)?.let { geom ->
+                                            capturedOpticalGeometry = geom
+                                            OpticalLensGeometry.saveSidecar(appContext, stem, geom)
+                                            PLog.i(
+                                                TAG,
+                                                "RAW optical meta [$stem]: pre=${geom.preCorrectionWidth}x${geom.preCorrectionHeight} " +
+                                                    "active=[${geom.activeLeft},${geom.activeTop},${geom.activeRight},${geom.activeBottom}] " +
+                                                    "uw=${geom.isUltraWide} hasDist=${geom.hasNonZeroDistortion()} hasInset=${geom.hasActiveCropInset()}"
+                                            )
+                                        }
+                                        captureExifMeta = buildCaptureExifMetadata(result, uiSnap, capturedAtMs, captureLocation)
                                     }
-                                    captureExifMeta = buildCaptureExifMetadata(result, uiSnap, capturedAtMs, captureLocation)
-                                    val dngFile = File(stagingDir, "$stem.dng")
+                                    val dngFile = File(stagingDir, slot.fileName)
                                     val exifOrientation = exifOrientationFromDegrees(frame.captureInfo.orientation)
                                     FileOutputStream(dngFile).use { out ->
                                         DngCreator(chars, result).use { creator ->
@@ -1584,11 +1599,20 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                                         }
                                         out.fd.sync()
                                     }
-                                    stagedDngFile = dngFile
+                                    if (slot.isPrimary) {
+                                        stagedDngFile = dngFile
+                                    }
                                 }
                             }
                         }
                     }
+                }
+                val extraFrames = stagingGuard.extraBurstFrameCount()
+                if (extraFrames > 0) {
+                    PLog.w(
+                        TAG,
+                        "ALG-02 guard [$stem]: preserved $extraFrames extra burst frame(s) under indexed staging names; primary frame used until 0.3.0 Bayer merge."
+                    )
                 }
 
                 // Commit STAGED row to agent_studio.db BEFORE heavy DNG develop/grading (zero-drop crash safety!)
