@@ -39,6 +39,32 @@ class ApertureVendorProbeTest {
     }
 
     @Test
+    fun arrayTypesUseArrayBonusWhileScalarsKeepHigherScalarBonus() {
+        val keys = listOf(
+            ApertureVendorProbe.KeyDescriptor("nubia.aperture.arr_f", "float[]", true, true, null),
+            ApertureVendorProbe.KeyDescriptor("nubia.aperture.arr_i", "int[]", true, true, null),
+            ApertureVendorProbe.KeyDescriptor("nubia.aperture.arr_obj", "java.lang.Integer[]", true, true, null),
+            ApertureVendorProbe.KeyDescriptor("nubia.aperture.scalar", "java.lang.Float", true, true, null),
+        )
+        val report = ApertureVendorProbe.buildReport("NX736J", keys)
+        val byType = report.candidates.associateBy { it.valueType }
+
+        for (t in listOf("float[]", "int[]", "java.lang.Integer[]")) {
+            val c = byType.getValue(t)
+            assertTrue("$t must have array reason, got ${c.reasons}", c.reasons.any { it.startsWith("数组/列表类型") })
+            assertFalse("$t must not be labeled scalar numeric", c.reasons.any { it.startsWith("数值类型") })
+        }
+        assertEquals(byType.getValue("float[]").score, byType.getValue("int[]").score)
+        assertEquals(byType.getValue("float[]").score, byType.getValue("java.lang.Integer[]").score)
+
+        val scalar = byType.getValue("java.lang.Float")
+        assertTrue(scalar.reasons.any { it.startsWith("数值类型") })
+        assertEquals(byType.getValue("float[]").score + 4, scalar.score)
+        assertTrue(report.candidates.indexOfFirst { it.valueType == "java.lang.Float" } <
+            report.candidates.indexOfFirst { it.valueType == "float[]" })
+    }
+
+    @Test
     fun parseStopsFromTextStrictlyRejectsLabelStrings() {
         assertEquals(listOf(1.59f, 2.0f, 2.8f, 4.0f), ApertureVendorProbe.parsePlausibleApertureStopsFromText("[1.59, 2.0, 2.8, 4.0]"))
         assertEquals(listOf(1.59f), ApertureVendorProbe.parsePlausibleApertureStopsFromText("1.59"))

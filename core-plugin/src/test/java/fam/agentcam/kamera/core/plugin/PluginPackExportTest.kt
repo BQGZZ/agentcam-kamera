@@ -176,6 +176,27 @@ class PluginPackExportTest {
     }
 
     @Test
+    fun baseLutIdWhitespaceIsNormalizedForRebindingAndNonEmbeddedLuts() {
+        val cubeBytes = "LUT_3D_SIZE 2\n".toByteArray()
+        val zip = PluginPackParser.exportPluginPackZip(
+            PluginPackExportInput(
+                manifest = PluginPackManifest(packId = "trim_test"),
+                recipes = listOf(
+                    ColorRecipe(id = "recipe_ws_embed", name = "空白内嵌", baseLutId = "  custom_myfilm  "),
+                    ColorRecipe(id = "recipe_ws_builtin", name = "空白内置", baseLutId = "  cc  "),
+                ),
+                cubeLutsByBaseId = mapOf("  custom_myfilm  " to cubeBytes),
+            )
+        )
+        val parsed = PluginPackParser.parseZipStream(ByteArrayInputStream(zip))
+        assertEquals("custom_myfilm", parsed.recipes[0].baseLutId)
+        assertEquals("cc", parsed.recipes[1].baseLutId)
+        assertEquals(1, parsed.cubeLutFiles.size)
+        assertArrayEquals(cubeBytes, parsed.cubeLutFiles.getValue("myfilm.cube"))
+        assertTrue(parsed.recipes[0].baseLutId!! in parsed.cubeLutFiles.keys.map { simulateImportCustomLutId("luts/$it") })
+    }
+
+    @Test
     fun exportEnforcesParserEntryCountLimit() {
         // 127 recipes + manifest.json = 128 entries (parser maximum, accepted)
         val recipes127 = (1..127).map { ColorRecipe(id = "recipe_$it", name = "风格$it") }

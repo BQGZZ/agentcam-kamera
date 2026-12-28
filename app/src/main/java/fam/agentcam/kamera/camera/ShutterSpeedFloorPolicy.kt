@@ -53,9 +53,10 @@ object ShutterSpeedFloorPolicy {
         }
 
         // ISO upper bound reached: shorten exposure time as far as max ISO allows (still strictly faster
-        // than baseExposureTimeNs, never underexpose beyond physical sensor limit).
+        // than baseExposureTimeNs, never underexpose beyond physical sensor limit). Result must never
+        // exceed hardware expMax even when caller passed an out-of-envelope baseExposureTimeNs.
         val shortestAtMaxIso = (exposureProduct / iMax.toDouble()).roundToLong()
-            .coerceIn(limitNs, baseExposureTimeNs)
+            .coerceIn(limitNs, minOf(baseExposureTimeNs, expMax))
         return Pair(iMax, shortestAtMaxIso)
     }
 }

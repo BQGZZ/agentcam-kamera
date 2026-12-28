@@ -107,7 +107,10 @@ object PluginPackParser {
                             }.getOrNull()?.let { profiles += it }
                         }
                         lower.endsWith(".cube") -> {
-                            val fileName = name.substringAfterLast('/')
+                            val fileName = name.substringAfterLast('/').substringAfterLast('\\')
+                            require(fileName.isNotBlank() && !cubes.containsKey(fileName)) {
+                                "Duplicate .cube file name in plugin pack: $fileName"
+                            }
                             cubes[fileName] = bytes
                         }
                     }
@@ -179,7 +182,9 @@ object PluginPackParser {
         for (r in recipesDistinct) {
             val slug = uniqueSlug(sanitizeSlug(r.id, "recipe"), usedSlugs)
             usedSlugs.add(slug)
-            val baseToWrite = if (r.baseLutId != null) (reboundLutIdByBase[r.baseLutId] ?: r.baseLutId) else null
+            val rawBase = r.baseLutId
+            val normalizedBase = rawBase?.trim()?.takeIf { it.isNotEmpty() }
+            val baseToWrite = if (normalizedBase != null) (reboundLutIdByBase[normalizedBase] ?: normalizedBase) else null
             val outRecipe = if (baseToWrite != r.baseLutId) r.copy(baseLutId = baseToWrite) else r
             orderedEntries["recipes/$slug.recipe.json"] = outRecipe.toJson().toByteArray(Charsets.UTF_8)
         }

@@ -138,13 +138,14 @@ object ApertureVendorProbe {
 
         val typeLower = key.valueType.lowercase()
         when {
-            typeLower.contains("float") || typeLower.contains("double") || typeLower.contains("integer") || typeLower == "int" -> {
-                score += 10
-                reasons += "数值类型 ${key.valueType}"
-            }
+            // Check arrays/lists first so float[] / double[] / Integer[] are not swallowed as scalars
             typeLower.contains("[]") || typeLower.contains("array") || typeLower.contains("list") -> {
                 score += 6
                 reasons += "数组/列表类型（可能为档位表）"
+            }
+            typeLower.contains("float") || typeLower.contains("double") || typeLower.contains("integer") || typeLower == "int" -> {
+                score += 10
+                reasons += "数值类型 ${key.valueType}"
             }
         }
 

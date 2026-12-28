@@ -41,6 +41,27 @@ class ShutterSpeedFloorPolicyTest {
     }
 
     @Test
+    fun outOfRangeBaseExposureNeverExceedsHardwareExpMax() {
+        // base=100ms exceeds hardware expMax=8ms; limit=4ms; ISO hits 200 ceiling -> duration must stay <= 8ms
+        val (iso, dur) = ShutterSpeedFloorPolicy.applyExposureTimeCeiling(
+            baseIso = 100, baseExposureTimeNs = 100_000_000L, maxExposureDurationNs = 4_000_000L,
+            isoLower = 50, isoUpper = 200, exposureLowerNs = 1_000_000L, exposureUpperNs = 8_000_000L,
+        )
+        assertEquals(200, iso)
+        assertTrue("duration must not exceed hardware expMax 8ms, got $dur", dur <= 8_000_000L)
+        assertTrue("duration must not exceed limit..expMax lower bound, got $dur", dur >= 4_000_000L)
+        assertTrue("duration must still be faster than base 100ms", dur < 100_000_000L)
+
+        // Already at max ISO with oversized base exposure -> clamps to expMax exactly
+        val (iso2, dur2) = ShutterSpeedFloorPolicy.applyExposureTimeCeiling(
+            baseIso = 6400, baseExposureTimeNs = 100_000_000L, maxExposureDurationNs = 4_000_000L,
+            isoLower = 50, isoUpper = 6400, exposureLowerNs = 1_000_000L, exposureUpperNs = 8_000_000L,
+        )
+        assertEquals(6400, iso2)
+        assertEquals(8_000_000L, dur2)
+    }
+
+    @Test
     fun zeroOrNegativeCeilingDisablesConstraint() {
         val origIso = 250
         val origNs = 80_000_000L
