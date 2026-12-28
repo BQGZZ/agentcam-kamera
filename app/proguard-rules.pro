@@ -32,6 +32,9 @@
 -keep class fam.agentcam.kamera.raw.OpticalLensGeometry { *; }
 
 # Keep Gson-serialized models and TypeToken signatures
+-keep class fam.agentcam.kamera.camera.DeviceHardwareProbeReport { *; }
+-keep class fam.agentcam.kamera.camera.ThermalProbeInfo { *; }
+-keep class fam.agentcam.kamera.camera.CameraHardwareProbeEntry { *; }
 -keep class fam.agentcam.kamera.core.settings.HardwareProfile { *; }
 -keep class fam.agentcam.kamera.core.settings.MeteringHint { *; }
 -keep class fam.agentcam.kamera.core.color.ColorRecipe { *; }
