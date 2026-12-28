@@ -116,6 +116,103 @@ object CuratedLookCatalog {
             "富士 Pro 400H", "柔雾青白空气感", LookCategory.FILM_STYLE,
             listOf(0xFF2F4442.toInt(), 0xFF8FB3AC.toInt(), 0xFFECF2EE.toInt()),
         ),
-        "film_fujifilm_c200" to BetterMetaPlaceholder,
+        "film_fujifilm_c200" to BuiltInMeta(
+            "富士 C200", "日常清新胶片绿", LookCategory.FILM_STYLE,
+            listOf(0xFF293B2F.toInt(), 0xFF6E9C74.toInt(), 0xFFE9EBD8.toInt()),
+        ),
+        "film_kodak_5207" to BuiltInMeta(
+            "电影卷 5207", "日光 250D 电影暖青", LookCategory.FILM_STYLE,
+            listOf(0xFF1F303B.toInt(), 0xFFB08462.toInt(), 0xFFF0E1C8.toInt()),
+        ),
+        "film_kodak_5219" to BuiltInMeta(
+            "电影卷 5219", "灯光 500T 暗夜霓虹", LookCategory.FILM_STYLE,
+            listOf(0xFF162638.toInt(), 0xFF4E7A8C.toInt(), 0xFFE2B484.toInt()),
+        ),
+        "film_kodak_ektar_100" to BuiltInMeta(
+            "柯达 Ektar 100", "高饱和艳丽风光卷", LookCategory.FILM_STYLE,
+            listOf(0xFF3D2224.toInt(), 0xFFC74E3E.toInt(), 0xFFF2C879.toInt()),
+        ),
+        "film_kodak_gc_400" to BuiltInMeta(
+            "柯达全能 400", "浓郁颗粒日常胶片", LookCategory.FILM_STYLE,
+            listOf(0xFF3E2D24.toInt(), 0xFFC28C5C.toInt(), 0xFFF2DEC0.toInt()),
+        ),
     )
+
+    fun isExcludedLegacyLut(id: String): Boolean =
+        id in EXCLUDED_LEGACY_IDS || id.startsWith("log_restore_")
+
+    /**
+     * Builds the complete curated look catalog from available built-in LUT IDs + custom recipes.
+     * Optional [baseLutSamplerForId] lets custom recipes render swatches through their base LUT first.
+     */
+    fun buildCatalog(
+        availableBuiltInIds: List<Pair<String, String>>,
+        customRecipes: List<ColorRecipe>,
+        baseLutSamplerForId: ((String) -> ((FloatArray) -> FloatArray)?)? = null,
+    ): List<LookDescriptor> {
+        val out = ArrayList<LookDescriptor>()
+        val builtInMap = LinkedHashMap<String, LookDescriptor>()
+
+        for ((id, fallbackName) in availableBuiltInIds) {
+            if (isExcludedLegacyLut(id)) continue
+            val meta = builtInMetadata[id]
+            builtInMap[id] = if (meta != null) {
+                LookDescriptor(
+                    id = id,
+                    titleZh = meta.titleZh,
+                    subtitleZh = meta.subtitleZh,
+                    category = meta.category,
+                    paletteArgb = meta.palette,
+                )
+            } else {
+                LookDescriptor(
+                    id = id,
+                    titleZh = fallbackName.ifBlank { id },
+                    subtitleZh = "自定义 / 扩展 3D LUT",
+                    category = LookCategory.DIGITAL_STYLE,
+                    paletteArgb = listOf(0xFF2B2D42.toInt(), 0xFF8D99AE.toInt(), 0xFFEDF2F4.toInt()),
+                )
+            }
+        }
+
+        // Order: curated core first, then custom recipes, then digital & film secondary library
+        val orderedIds = listOf("canon_portrait", "ricoh_positive", "cc", "nc", "monochrome")
+        for (id in orderedIds) {
+            builtInMap.remove(id)?.let { out += it }
+        }
+        for (recipe in customRecipes) {
+            out += LookDescriptor(
+                id = recipe.id,
+                titleZh = recipe.name,
+                subtitleZh = "自调色彩配方",
+                category = LookCategory.CUSTOM_RECIPE,
+                paletteArgb = recipe.previewPaletteArgb(
+                    baseLutSample = recipe.baseLutId?.let { id -> baseLutSamplerForId?.invoke(id) },
+                ),
+                isCustomRecipe = true,
+                recipe = recipe,
+            )
+        }
+        out.addAll(builtInMap.values)
+        return out
+    }
+
+    /** Resolves the 5 pinned looks shown on the main camera strip (after Original). */
+    fun resolveMainStripLooks(
+        catalog: List<LookDescriptor>,
+        pinnedIds: List<String>,
+        maxCount: Int = 5,
+    ): List<LookDescriptor> {
+        val byId = catalog.associateBy { it.id }
+        val chosen = LinkedHashMap<String, LookDescriptor>()
+        for (id in pinnedIds) {
+            if (chosen.size >= maxCount) break
+            byId[id]?.let { chosen[id] = it }
+        }
+        for (item in catalog) {
+            if (chosen.size >= maxCount) break
+            if (item.id !in chosen) chosen[item.id] = item
+        }
+        return chosen.values.toList()
+    }
 }
