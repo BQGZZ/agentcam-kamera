@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 version = 1
 SPDX-PackageName = "AgentKamera"
-SPDX-PackageDownloadLocation = "https://github.com/agentcam/kamera"
+SPDX-PackageDownloadLocation = "https://github.com/BQGZZ/agentcam-kamera"
 
 [[annotations]]
 path = [
