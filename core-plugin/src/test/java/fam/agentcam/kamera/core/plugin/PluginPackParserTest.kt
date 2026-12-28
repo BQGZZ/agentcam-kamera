@@ -44,6 +44,20 @@ class PluginPackParserTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsDuplicateCubeBasenameAcrossDirectories() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("luts/dup.cube"))
+            zos.write("FIRST".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("other/dup.cube"))
+            zos.write("SECOND".toByteArray())
+            zos.closeEntry()
+        }
+        PluginPackParser.parseZipStream(ByteArrayInputStream(baos.toByteArray()))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsTooManyEntriesZipBomb() {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->
