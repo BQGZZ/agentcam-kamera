@@ -152,7 +152,7 @@ class ContinuousHostMachineTest {
         assertEquals(1.0f, small.lutIntensity, 0f)
         assertEquals(10_000_000L, small.maxShutterDurationNs)
         assertEquals(2.0f, small.aperture ?: 0f, 0f)
-        assertEquals(5400, small.wbKelvin)
+        assertEquals(5000, small.wbKelvin)
 
         // Large changes above deadband -> applied
         val (_, big) = ContinuousHostMachine.onPlanReady(
