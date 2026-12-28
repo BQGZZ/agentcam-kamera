@@ -14,6 +14,7 @@
 | [`README.md`](README.md) | 项目概述、`0.2.3-alpha` 基线、CI 状态徽章与同款构建命令 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 整体四层架构图、8 模块依赖图、预览/拍照双链路数据流、8 大相机技术域全景与迭代矩阵 |
 | [`ROADMAP.md`](ROADMAP.md) | 23 项问题总账（`ALG-01`~`13` / `GAP-01`~`06` / `ENG-01`~`04`）、开源合规选型矩阵、骁龙 8 Elite 映射与验收标准 |
+| [`AGENT_CHARTER.md`](AGENT_CHARTER.md) | **托管最高纲领与所有者拍板产品定稿**（托管凌驾一切、均量→修正量→总量纠正、双模式托管层级、持续托管与分项所有权、模式独立与存储阅览规则；产品方向与顺序冲突时以此为准） |
 | [`UPSTREAM_AUDIT.md`](UPSTREAM_AUDIT.md) | 上游净室审计与保留的宽松许可组件清单 |
 | [`REUSE.toml`](REUSE.toml) | Apache-2.0 与第三方 SPDX 许可元数据 |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | GitHub Actions 合规门禁、`androidTest` 编译、全模块单测、Debug + Release R8 构建与 `depth.tflite` 检查 |
@@ -49,6 +50,8 @@
 |---|---|---|
 | **Kimi Claw**（云端持续在线，省主线额度） | ① 纯 Kotlin 数据结构、算法参考实现、黄金测试向量与 JVM 单元测试<br/>② 无 workflow 改动的清理任务与文档同步<br/>③ 外部论文/仓库许可证核查与代码只读审查<br/>④ PR/CI 巡检，以及自身绿色合规 PR 的直接 squash 合并 | 云端沙盒不含 Android SDK/NDK 29，且 **GitHub OAuth token 固定不含 `workflow` scope（改 `.github/workflows/` 必报 `403 insufficient scopes`，不可分派 workflow 改动给 Kimi）** |
 | **Antigravity**（本机已装 JDK 21 + SDK 36 + NDK 29） | ① **所有 `.github/workflows/` CI 配置文件改动（专属权限）**<br/>② C++ / JNI / NDK / Adobe DNG SDK / GLES 3.1 Compute Shader 研发<br/>③ 多帧合并、GPU 去马赛克、FP16 烘焙、ADPF 温控与 NPU 集成<br/>④ Debug/Release R8 编译、16KB ELF 对齐校验、真机标定与 APK 打包交付 | 持久化 VM + 完整 NDK 29 工具链 + `workflow` 写权限，重度原生编译与 CI 维护闭环效率最高 |
+
+> 超大文件改动协议补充（2026-12-28 确认）：Kimi 云端 MCP 推送接口一次只能提交完整文件文本，无法安全整文件上传 480KB 的 `Camera2Controller.kt`（同时受第 3.4 条约束）。此类文件需要改动时，由 Kimi 交付经单测验证的独立模块 + 本地 `git apply --check` 实测通过的 `.patch` 补丁（附在 Issue 并传交接渠道），由本地 Antigravity 在最新 `main` 上套用补丁并提 PR，双方不得卡死等待。
 
 > 注意：公开仓库使用标准 runner（`ubuntu-latest`）时 GitHub Actions 分钟免费，但 Free 账户的 Artifact 存储上限仍为 **500 MB**（且公开后日志与产物均对外可见），请勿反复推送无意义空提交或提交任何敏感数据。
 

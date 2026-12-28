@@ -72,6 +72,6 @@ Debug 包带有独立的测试应用后缀（`fam.agentcam.kamera.debug`），�
 
 ## 文档与许可证
 
-更多设计与过程文档见 [`ARCHITECTURE.md`](ARCHITECTURE.md)（架构）、[`ROADMAP.md`](ROADMAP.md)（问题与路线）、[`UPSTREAM_AUDIT.md`](UPSTREAM_AUDIT.md)（上游审计）与 [`AGENTS.md`](AGENTS.md)（协作规范）。
+更多设计与过程文档见 [`AGENT_CHARTER.md`](AGENT_CHARTER.md)（托管最高纲领与产品定稿）、[`ARCHITECTURE.md`](ARCHITECTURE.md)（架构）、[`ROADMAP.md`](ROADMAP.md)（问题与路线）、[`UPSTREAM_AUDIT.md`](UPSTREAM_AUDIT.md)（上游审计）与 [`AGENTS.md`](AGENTS.md)（协作规范）。
 
 项目自有代码与文档采用 [Apache License 2.0](LICENSE)（见 [`REUSE.toml`](REUSE.toml)）；上游与第三方组件遵循各自原始许可证。
