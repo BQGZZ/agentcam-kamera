@@ -1,0 +1,387 @@
+{
+  "schemaVersion": 1,
+  "pyramidPlans": [
+    {
+      "name": "12mp_4096x3072_tile32_default",
+      "bayerWidth": 4096, "bayerHeight": 3072, "tileSize": 32, "stride": 16, "requestedLevels": 4, "validBayerWidth": 4096, "validBayerHeight": 3072, "croppedRightBayerPx": 0, "croppedBottomBayerPx": 0, "levelCount": 4,
+      "levels": [
+        {
+          "level": 0, "downsampleFromBayer": 2, "planeWidth": 2048, "planeHeight": 1536, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 127, "rows": 95, "totalTiles": 12065,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,64,64]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,64,64]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,64,64]},
+            {"flatIndex": 12062, "col": 124, "row": 94, "originBayerX": 3968, "originBayerY": 3008, "tileRectBayer": [3968,3008,64,64]},
+            {"flatIndex": 12063, "col": 125, "row": 94, "originBayerX": 4000, "originBayerY": 3008, "tileRectBayer": [4000,3008,64,64]},
+            {"flatIndex": 12064, "col": 126, "row": 94, "originBayerX": 4032, "originBayerY": 3008, "tileRectBayer": [4032,3008,64,64]}
+          ]
+        },
+        {
+          "level": 1, "downsampleFromBayer": 4, "planeWidth": 1024, "planeHeight": 768, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 63, "rows": 47, "totalTiles": 2961,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 3840, "originBayerY": 2944, "tileRectBayer": [3840,2944,128,128]},
+            {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 3904, "originBayerY": 2944, "tileRectBayer": [3904,2944,128,128]},
+            {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 3968, "originBayerY": 2944, "tileRectBayer": [3968,2944,128,128]}
+          ]
+        },
+        {
+          "level": 2, "downsampleFromBayer": 8, "planeWidth": 512, "planeHeight": 384, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 31, "rows": 23, "totalTiles": 713,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 3584, "originBayerY": 2816, "tileRectBayer": [3584,2816,256,256]},
+            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 3712, "originBayerY": 2816, "tileRectBayer": [3712,2816,256,256]},
+            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 3840, "originBayerY": 2816, "tileRectBayer": [3840,2816,256,256]}
+          ]
+        },
+        {
+          "level": 3, "downsampleFromBayer": 16, "planeWidth": 256, "planeHeight": 192, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 15, "rows": 11, "totalTiles": 165,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,512,512]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,512,512]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 512, "originBayerY": 0, "tileRectBayer": [512,0,512,512]},
+            {"flatIndex": 162, "col": 12, "row": 10, "originBayerX": 3072, "originBayerY": 2560, "tileRectBayer": [3072,2560,512,512]},
+            {"flatIndex": 163, "col": 13, "row": 10, "originBayerX": 3328, "originBayerY": 2560, "tileRectBayer": [3328,2560,512,512]},
+            {"flatIndex": 164, "col": 14, "row": 10, "originBayerX": 3584, "originBayerY": 2560, "tileRectBayer": [3584,2560,512,512]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12mp_4096x3072_tile16_snap",
+      "bayerWidth": 4096, "bayerHeight": 3072, "tileSize": 16, "stride": 8, "requestedLevels": 4, "validBayerWidth": 4096, "validBayerHeight": 3072, "croppedRightBayerPx": 0, "croppedBottomBayerPx": 0, "levelCount": 4,
+      "levels": [
+        {
+          "level": 0, "downsampleFromBayer": 2, "planeWidth": 2048, "planeHeight": 1536, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 255, "rows": 191, "totalTiles": 48705,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,32,32]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 16, "originBayerY": 0, "tileRectBayer": [16,0,32,32]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,32,32]},
+            {"flatIndex": 48702, "col": 252, "row": 190, "originBayerX": 4032, "originBayerY": 3040, "tileRectBayer": [4032,3040,32,32]},
+            {"flatIndex": 48703, "col": 253, "row": 190, "originBayerX": 4048, "originBayerY": 3040, "tileRectBayer": [4048,3040,32,32]},
+            {"flatIndex": 48704, "col": 254, "row": 190, "originBayerX": 4064, "originBayerY": 3040, "tileRectBayer": [4064,3040,32,32]}
+          ]
+        },
+        {
+          "level": 1, "downsampleFromBayer": 4, "planeWidth": 1024, "planeHeight": 768, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 127, "rows": 95, "totalTiles": 12065,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,64,64]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,64,64]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,64,64]},
+            {"flatIndex": 12062, "col": 124, "row": 94, "originBayerX": 3968, "originBayerY": 3008, "tileRectBayer": [3968,3008,64,64]},
+            {"flatIndex": 12063, "col": 125, "row": 94, "originBayerX": 4000, "originBayerY": 3008, "tileRectBayer": [4000,3008,64,64]},
+            {"flatIndex": 12064, "col": 126, "row": 94, "originBayerX": 4032, "originBayerY": 3008, "tileRectBayer": [4032,3008,64,64]}
+          ]
+        },
+        {
+          "level": 2, "downsampleFromBayer": 8, "planeWidth": 512, "planeHeight": 384, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 63, "rows": 47, "totalTiles": 2961,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 3840, "originBayerY": 2944, "tileRectBayer": [3840,2944,128,128]},
+            {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 3904, "originBayerY": 2944, "tileRectBayer": [3904,2944,128,128]},
+            {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 3968, "originBayerY": 2944, "tileRectBayer": [3968,2944,128,128]}
+          ]
+        },
+        {
+          "level": 3, "downsampleFromBayer": 16, "planeWidth": 256, "planeHeight": 192, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 31, "rows": 23, "totalTiles": 713,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 3584, "originBayerY": 2816, "tileRectBayer": [3584,2816,256,256]},
+            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 3712, "originBayerY": 2816, "tileRectBayer": [3712,2816,256,256]},
+            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 3840, "originBayerY": 2816, "tileRectBayer": [3840,2816,256,256]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "50mp_8192x6144_tile32_default",
+      "bayerWidth": 8192, "bayerHeight": 6144, "tileSize": 32, "stride": 16, "requestedLevels": 4, "validBayerWidth": 8192, "validBayerHeight": 6144, "croppedRightBayerPx": 0, "croppedBottomBayerPx": 0, "levelCount": 4,
+      "levels": [
+        {
+          "level": 0, "downsampleFromBayer": 2, "planeWidth": 4096, "planeHeight": 3072, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 255, "rows": 191, "totalTiles": 48705,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,64,64]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,64,64]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,64,64]},
+            {"flatIndex": 48702, "col": 252, "row": 190, "originBayerX": 8064, "originBayerY": 6080, "tileRectBayer": [8064,6080,64,64]},
+            {"flatIndex": 48703, "col": 253, "row": 190, "originBayerX": 8096, "originBayerY": 6080, "tileRectBayer": [8096,6080,64,64]},
+            {"flatIndex": 48704, "col": 254, "row": 190, "originBayerX": 8128, "originBayerY": 6080, "tileRectBayer": [8128,6080,64,64]}
+          ]
+        },
+        {
+          "level": 1, "downsampleFromBayer": 4, "planeWidth": 2048, "planeHeight": 1536, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 127, "rows": 95, "totalTiles": 12065,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 12062, "col": 124, "row": 94, "originBayerX": 7936, "originBayerY": 6016, "tileRectBayer": [7936,6016,128,128]},
+            {"flatIndex": 12063, "col": 125, "row": 94, "originBayerX": 8000, "originBayerY": 6016, "tileRectBayer": [8000,6016,128,128]},
+            {"flatIndex": 12064, "col": 126, "row": 94, "originBayerX": 8064, "originBayerY": 6016, "tileRectBayer": [8064,6016,128,128]}
+          ]
+        },
+        {
+          "level": 2, "downsampleFromBayer": 8, "planeWidth": 1024, "planeHeight": 768, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 63, "rows": 47, "totalTiles": 2961,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 7680, "originBayerY": 5888, "tileRectBayer": [7680,5888,256,256]},
+            {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 7808, "originBayerY": 5888, "tileRectBayer": [7808,5888,256,256]},
+            {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 7936, "originBayerY": 5888, "tileRectBayer": [7936,5888,256,256]}
+          ]
+        },
+        {
+          "level": 3, "downsampleFromBayer": 16, "planeWidth": 512, "planeHeight": 384, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 31, "rows": 23, "totalTiles": 713,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,512,512]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,512,512]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 512, "originBayerY": 0, "tileRectBayer": [512,0,512,512]},
+            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 7168, "originBayerY": 5632, "tileRectBayer": [7168,5632,512,512]},
+            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 7424, "originBayerY": 5632, "tileRectBayer": [7424,5632,512,512]},
+            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 7680, "originBayerY": 5632, "tileRectBayer": [7680,5632,512,512]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "50mp_8192x6144_tile16_snap",
+      "bayerWidth": 8192, "bayerHeight": 6144, "tileSize": 16, "stride": 8, "requestedLevels": 4, "validBayerWidth": 8192, "validBayerHeight": 6144, "croppedRightBayerPx": 0, "croppedBottomBayerPx": 0, "levelCount": 4,
+      "levels": [
+        {
+          "level": 0, "downsampleFromBayer": 2, "planeWidth": 4096, "planeHeight": 3072, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 511, "rows": 383, "totalTiles": 195713,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,32,32]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 16, "originBayerY": 0, "tileRectBayer": [16,0,32,32]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,32,32]},
+            {"flatIndex": 195710, "col": 508, "row": 382, "originBayerX": 8128, "originBayerY": 6112, "tileRectBayer": [8128,6112,32,32]},
+            {"flatIndex": 195711, "col": 509, "row": 382, "originBayerX": 8144, "originBayerY": 6112, "tileRectBayer": [8144,6112,32,32]},
+            {"flatIndex": 195712, "col": 510, "row": 382, "originBayerX": 8160, "originBayerY": 6112, "tileRectBayer": [8160,6112,32,32]}
+          ]
+        },
+        {
+          "level": 1, "downsampleFromBayer": 4, "planeWidth": 2048, "planeHeight": 1536, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 255, "rows": 191, "totalTiles": 48705,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,64,64]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,64,64]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,64,64]},
+            {"flatIndex": 48702, "col": 252, "row": 190, "originBayerX": 8064, "originBayerY": 6080, "tileRectBayer": [8064,6080,64,64]},
+            {"flatIndex": 48703, "col": 253, "row": 190, "originBayerX": 8096, "originBayerY": 6080, "tileRectBayer": [8096,6080,64,64]},
+            {"flatIndex": 48704, "col": 254, "row": 190, "originBayerX": 8128, "originBayerY": 6080, "tileRectBayer": [8128,6080,64,64]}
+          ]
+        },
+        {
+          "level": 2, "downsampleFromBayer": 8, "planeWidth": 1024, "planeHeight": 768, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 127, "rows": 95, "totalTiles": 12065,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 2958, "col": 60, "row": 46, "originBayerX": 7680, "originBayerY": 5888, "tileRectBayer": [7680,5888,256,256]},
+            {"flatIndex": 2959, "col": 61, "row": 46, "originBayerX": 7808, "originBayerY": 5888, "tileRectBayer": [7808,5888,256,256]},
+            {"flatIndex": 2960, "col": 62, "row": 46, "originBayerX": 7936, "originBayerY": 5888, "tileRectBayer": [7936,5888,256,256]}
+          ]
+        },
+        {
+          "level": 3, "downsampleFromBayer": 16, "planeWidth": 512, "planeHeight": 384, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 63, "rows": 47, "totalTiles": 2961,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 3584, "originBayerY": 2816, "tileRectBayer": [3584,2816,256,256]},
+            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 3712, "originBayerY": 2816, "tileRectBayer": [3712,2816,256,256]},
+            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 3840, "originBayerY": 2816, "tileRectBayer": [3840,2816,256,256]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "odd_4001x3001_tile32_default",
+      "bayerWidth": 4001, "bayerHeight": 3001, "tileSize": 32, "stride": 16, "requestedLevels": 4, "validBayerWidth": 4000, "validBayerHeight": 3000, "croppedRightBayerPx": 1, "croppedBottomBayerPx": 1, "levelCount": 4,
+      "levels": [
+        {
+          "level": 0, "downsampleFromBayer": 2, "planeWidth": 2000, "planeHeight": 1500, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 124, "rows": 93, "totalTiles": 11532,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,64,64]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,64,64]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,64,64]},
+            {"flatIndex": 11529, "col": 121, "row": 92, "originBayerX": 3872, "originBayerY": 2936, "tileRectBayer": [3872,2936,64,64]},
+            {"flatIndex": 11530, "col": 122, "row": 92, "originBayerX": 3904, "originBayerY": 2936, "tileRectBayer": [3904,2936,64,64]},
+            {"flatIndex": 11531, "col": 123, "row": 92, "originBayerX": 3936, "originBayerY": 2936, "tileRectBayer": [3936,2936,64,64]}
+          ]
+        },
+        {
+          "level": 1, "downsampleFromBayer": 4, "planeWidth": 1000, "planeHeight": 750, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 62, "rows": 46, "totalTiles": 2852,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 2849, "col": 59, "row": 45, "originBayerX": 3776, "originBayerY": 2872, "tileRectBayer": [3776,2872,128,128]},
+            {"flatIndex": 2850, "col": 60, "row": 45, "originBayerX": 3840, "originBayerY": 2872, "tileRectBayer": [3840,2872,128,128]},
+            {"flatIndex": 2851, "col": 61, "row": 45, "originBayerX": 3872, "originBayerY": 2872, "tileRectBayer": [3872,2872,128,128]}
+          ]
+        },
+        {
+          "level": 2, "downsampleFromBayer": 8, "planeWidth": 500, "planeHeight": 375, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 31, "rows": 23, "totalTiles": 713,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 3584, "originBayerY": 2744, "tileRectBayer": [3584,2744,256,256]},
+            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 3712, "originBayerY": 2744, "tileRectBayer": [3712,2744,256,256]},
+            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 3744, "originBayerY": 2744, "tileRectBayer": [3744,2744,256,256]}
+          ]
+        },
+        {
+          "level": 3, "downsampleFromBayer": 16, "planeWidth": 250, "planeHeight": 187, "tileWidth": 32, "tileHeight": 32, "stride": 16, "cols": 15, "rows": 11, "totalTiles": 165,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,512,512]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,512,512]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 512, "originBayerY": 0, "tileRectBayer": [512,0,512,512]},
+            {"flatIndex": 162, "col": 12, "row": 10, "originBayerX": 3072, "originBayerY": 2480, "tileRectBayer": [3072,2480,512,512]},
+            {"flatIndex": 163, "col": 13, "row": 10, "originBayerX": 3328, "originBayerY": 2480, "tileRectBayer": [3328,2480,512,512]},
+            {"flatIndex": 164, "col": 14, "row": 10, "originBayerX": 3488, "originBayerY": 2480, "tileRectBayer": [3488,2480,512,512]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "odd_4001x3001_tile16_snap",
+      "bayerWidth": 4001, "bayerHeight": 3001, "tileSize": 16, "stride": 8, "requestedLevels": 4, "validBayerWidth": 4000, "validBayerHeight": 3000, "croppedRightBayerPx": 1, "croppedBottomBayerPx": 1, "levelCount": 4,
+      "levels": [
+        {
+          "level": 0, "downsampleFromBayer": 2, "planeWidth": 2000, "planeHeight": 1500, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 249, "rows": 187, "totalTiles": 46563,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,32,32]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 16, "originBayerY": 0, "tileRectBayer": [16,0,32,32]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,32,32]},
+            {"flatIndex": 46560, "col": 246, "row": 186, "originBayerX": 3936, "originBayerY": 2968, "tileRectBayer": [3936,2968,32,32]},
+            {"flatIndex": 46561, "col": 247, "row": 186, "originBayerX": 3952, "originBayerY": 2968, "tileRectBayer": [3952,2968,32,32]},
+            {"flatIndex": 46562, "col": 248, "row": 186, "originBayerX": 3968, "originBayerY": 2968, "tileRectBayer": [3968,2968,32,32]}
+          ]
+        },
+        {
+          "level": 1, "downsampleFromBayer": 4, "planeWidth": 1000, "planeHeight": 750, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 124, "rows": 93, "totalTiles": 11532,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,64,64]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 32, "originBayerY": 0, "tileRectBayer": [32,0,64,64]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,64,64]},
+            {"flatIndex": 11529, "col": 121, "row": 92, "originBayerX": 3872, "originBayerY": 2936, "tileRectBayer": [3872,2936,64,64]},
+            {"flatIndex": 11530, "col": 122, "row": 92, "originBayerX": 3904, "originBayerY": 2936, "tileRectBayer": [3904,2936,64,64]},
+            {"flatIndex": 11531, "col": 123, "row": 92, "originBayerX": 3936, "originBayerY": 2936, "tileRectBayer": [3936,2936,64,64]}
+          ]
+        },
+        {
+          "level": 2, "downsampleFromBayer": 8, "planeWidth": 500, "planeHeight": 375, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 62, "rows": 46, "totalTiles": 2852,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,128,128]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 64, "originBayerY": 0, "tileRectBayer": [64,0,128,128]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,128,128]},
+            {"flatIndex": 2849, "col": 59, "row": 45, "originBayerX": 3776, "originBayerY": 2872, "tileRectBayer": [3776,2872,128,128]},
+            {"flatIndex": 2850, "col": 60, "row": 45, "originBayerX": 3840, "originBayerY": 2872, "tileRectBayer": [3840,2872,128,128]},
+            {"flatIndex": 2851, "col": 61, "row": 45, "originBayerX": 3872, "originBayerY": 2872, "tileRectBayer": [3872,2872,128,128]}
+          ]
+        },
+        {
+          "level": 3, "downsampleFromBayer": 16, "planeWidth": 250, "planeHeight": 187, "tileWidth": 16, "tileHeight": 16, "stride": 8, "cols": 31, "rows": 23, "totalTiles": 713,
+          "sampledTiles": [
+            {"flatIndex": 0, "col": 0, "row": 0, "originBayerX": 0, "originBayerY": 0, "tileRectBayer": [0,0,256,256]},
+            {"flatIndex": 1, "col": 1, "row": 0, "originBayerX": 128, "originBayerY": 0, "tileRectBayer": [128,0,256,256]},
+            {"flatIndex": 2, "col": 2, "row": 0, "originBayerX": 256, "originBayerY": 0, "tileRectBayer": [256,0,256,256]},
+            {"flatIndex": 710, "col": 28, "row": 22, "originBayerX": 3584, "originBayerY": 2736, "tileRectBayer": [3584,2736,256,256]},
+            {"flatIndex": 711, "col": 29, "row": 22, "originBayerX": 3712, "originBayerY": 2736, "tileRectBayer": [3712,2736,256,256]},
+            {"flatIndex": 712, "col": 30, "row": 22, "originBayerX": 3744, "originBayerY": 2736, "tileRectBayer": [3744,2736,256,256]}
+          ]
+        }
+      ]
+    }
+  ],
+  "wienerCases": [
+    {"dSquared":0.0,"sigmaSquared":0.0,"c":1.0,"expectedShrinkageA":0.0,"expectedAltWeight":1.0,"expectedRefWeight":0.0,"maxAbsTolerance":1e-05}, {"dSquared":0.0,"sigmaSquared":0.01,"c":1.0,"expectedShrinkageA":0.0,"expectedAltWeight":0.990099,"expectedRefWeight":0.009900987,"maxAbsTolerance":1e-05},
+    {"dSquared":0.25,"sigmaSquared":0.01,"c":1.0,"expectedShrinkageA":0.96153843,"expectedAltWeight":0.7936508,"expectedRefWeight":0.2063492,"maxAbsTolerance":1e-05}, {"dSquared":0.25,"sigmaSquared":1e-08,"c":1.0,"expectedShrinkageA":0.99999994,"expectedAltWeight":0.8,"expectedRefWeight":0.19999999,"maxAbsTolerance":1e-05},
+    {"dSquared":0.25,"sigmaSquared":1e-12,"c":1.0,"expectedShrinkageA":1.0,"expectedAltWeight":0.8,"expectedRefWeight":0.19999999,"maxAbsTolerance":1e-05}, {"dSquared":1e-06,"sigmaSquared":0.01,"c":1.0,"expectedShrinkageA":9.999e-05,"expectedAltWeight":0.99009806,"expectedRefWeight":0.009901941,"maxAbsTolerance":1e-05},
+    {"dSquared":1000000.0,"sigmaSquared":0.01,"c":1.0,"expectedShrinkageA":1.0,"expectedAltWeight":9.99999e-07,"expectedRefWeight":0.999999,"maxAbsTolerance":1e-05}, {"dSquared":1000000000.0,"sigmaSquared":0.1,"c":1.0,"expectedShrinkageA":1.0,"expectedAltWeight":1e-09,"expectedRefWeight":1.0,"maxAbsTolerance":1e-05},
+    {"dSquared":0.5,"sigmaSquared":0.25,"c":0.0,"expectedShrinkageA":1.0,"expectedAltWeight":0.6666667,"expectedRefWeight":0.3333333,"maxAbsTolerance":1e-05}, {"dSquared":0.0,"sigmaSquared":0.25,"c":0.0,"expectedShrinkageA":0.0,"expectedAltWeight":1.0,"expectedRefWeight":0.0,"maxAbsTolerance":1e-05},
+    {"dSquared":0.5,"sigmaSquared":0.0,"c":1.0,"expectedShrinkageA":1.0,"expectedAltWeight":0.6666667,"expectedRefWeight":0.3333333,"maxAbsTolerance":1e-05}, {"dSquared":2.0,"sigmaSquared":0.01,"c":2.5,"expectedShrinkageA":0.9876543,"expectedAltWeight":0.3305785,"expectedRefWeight":0.6694215,"maxAbsTolerance":1e-05},
+    {"dSquared":0.01,"sigmaSquared":100.0,"c":1.0,"expectedShrinkageA":9.999e-05,"expectedAltWeight":0.00990001,"expectedRefWeight":0.99009997,"maxAbsTolerance":1e-05}, {"dSquared":1.0,"sigmaSquared":0.5,"c":0.3,"expectedShrinkageA":0.8695652,"expectedAltWeight":0.4651163,"expectedRefWeight":0.53488374,"maxAbsTolerance":1e-05},
+    {"dSquared":0.0001,"sigmaSquared":1e-05,"c":1.0,"expectedShrinkageA":0.90909094,"expectedAltWeight":0.99989,"expectedRefWeight":0.00010997057,"maxAbsTolerance":1e-05}, {"dSquared":100.0,"sigmaSquared":0.001,"c":1.0,"expectedShrinkageA":0.99999,"expectedAltWeight":0.009900892,"expectedRefWeight":0.99009913,"maxAbsTolerance":1e-05}
+  ],
+  "blockMergeCases": [
+    {
+      "name": "static_low_noise", "sigmaSquared": 0.01, "c": 1.0, "maxAbsTolerance": 1E-05,
+      "referenceBlock": [
+        0.3, 0.35, 0.4, 0.45, 0.33, 0.38, 0.43, 0.48,
+        0.36, 0.41, 0.46, 0.51, 0.39, 0.44, 0.49, 0.54
+      ],
+      "alternativeBlock": [
+        0.302, 0.348, 0.402, 0.448, 0.332, 0.378, 0.432, 0.478,
+        0.362, 0.408, 0.462, 0.508, 0.392, 0.438, 0.492, 0.538
+      ],
+      "expectedMerged": [
+        0.30198, 0.34802, 0.40198, 0.44802, 0.33198, 0.37802, 0.43198, 0.47802,
+        0.36198, 0.40802, 0.46198, 0.50802, 0.39198, 0.43802, 0.49198, 0.53802
+      ]
+    },
+    {
+      "name": "local_motion_ghosting", "sigmaSquared": 0.01, "c": 1.0, "maxAbsTolerance": 1E-05,
+      "referenceBlock": [
+        0.45, 0.47, 0.49, 0.51, 0.45, 0.47, 0.49, 0.51,
+        0.45, 0.47, 0.49, 0.51, 0.45, 0.47, 0.49, 0.51
+      ],
+      "alternativeBlock": [
+        0.452, 0.472, 0.492, 0.512, 0.452, 0.85, 0.87, 0.512,
+        0.452, 0.85, 0.87, 0.512, 0.452, 0.472, 0.492, 0.512
+      ],
+      "expectedMerged": [
+        0.45198, 0.47198, 0.49198, 0.51198, 0.45198, 0.799175, 0.819175, 0.51198,
+        0.45198, 0.799175, 0.819175, 0.51198, 0.45198, 0.47198, 0.49198, 0.51198
+      ]
+    },
+    {
+      "name": "high_noise_uncertain", "sigmaSquared": 0.25, "c": 1.5, "maxAbsTolerance": 1E-05,
+      "referenceBlock": [
+        0.25, 0.31, 0.37, 0.43, 0.28, 0.34, 0.4, 0.46,
+        0.31, 0.37, 0.43, 0.49, 0.34, 0.4, 0.46, 0.52
+      ],
+      "alternativeBlock": [
+        0.37, 0.25, 0.31, 0.55, 0.22, 0.28, 0.52, 0.4,
+        0.25, 0.49, 0.37, 0.43, 0.46, 0.34, 0.4, 0.64
+      ],
+      "expectedMerged": [
+        0.336368, 0.266478, 0.326478, 0.516368, 0.236478, 0.296478, 0.486368, 0.416478,
+        0.266478, 0.456368, 0.386478, 0.446478, 0.426368, 0.356478, 0.416478, 0.606368
+      ]
+    },
+    {
+      "name": "explicit_diff_squared_override", "sigmaSquared": 0.02, "c": 1.0, "maxAbsTolerance": 1E-05,
+      "referenceBlock": [
+        0.2, 0.3, 0.4, 0.5, 0.2, 0.3, 0.4, 0.5,
+        0.2, 0.3, 0.4, 0.5, 0.2, 0.3, 0.4, 0.5
+      ],
+      "alternativeBlock": [
+        0.8, 0.7, 0.6, 0.5, 0.8, 0.7, 0.6, 0.5,
+        0.8, 0.7, 0.6, 0.5, 0.8, 0.7, 0.6, 0.5
+      ],
+      "diffSquared": [
+        0, 3.5, 4.5, 5.5, 0, 7.5, 8.5, 9.5,
+        0, 11.5, 12.5, 13.5, 0, 15.5, 16.5, 17.5
+      ],
+      "expectedMerged": [
+        0.788235, 0.388496, 0.436232, 0.5, 0.788235, 0.346948, 0.421008, 0.5,
+        0.788235, 0.331949, 0.414793, 0.5, 0.788235, 0.324213, 0.411416, 0.5
+      ]
+    }
+  ],
+  "thermalTiers": [
+    {"thermalStatus":0,"frameCount":4,"pyramidLevels":4,"multiFrameEnabled":true}, {"thermalStatus":1,"frameCount":4,"pyramidLevels":4,"multiFrameEnabled":true},
+    {"thermalStatus":2,"frameCount":3,"pyramidLevels":4,"multiFrameEnabled":true}, {"thermalStatus":3,"frameCount":2,"pyramidLevels":2,"multiFrameEnabled":true},
+    {"thermalStatus":4,"frameCount":1,"pyramidLevels":1,"multiFrameEnabled":false}, {"thermalStatus":5,"frameCount":1,"pyramidLevels":1,"multiFrameEnabled":false},
+    {"thermalStatus":6,"frameCount":1,"pyramidLevels":1,"multiFrameEnabled":false}
+  ]
+}
