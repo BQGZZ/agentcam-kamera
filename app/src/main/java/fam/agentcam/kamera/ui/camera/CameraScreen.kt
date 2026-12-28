@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import fam.agentcam.kamera.camera.GridStyle
+import fam.agentcam.kamera.camera.LensType
+import fam.agentcam.kamera.camera.MacroCapturePolicy
 import fam.agentcam.kamera.camera.UnifiedFocalAnchor
 import fam.agentcam.kamera.camera.UnifiedZoomCoordinator
 import fam.agentcam.kamera.core.capture.KameraFlashMode
@@ -94,6 +97,8 @@ fun CameraScreen(
     var quickDrawerOpen by remember { mutableStateOf(false) }
     var styleSheetOpen by remember { mutableStateOf(false) }
     var viewfinderRef by remember { mutableStateOf<KameraGlViewfinder?>(null) }
+    var macroActive by rememberSaveable { mutableStateOf(false) }
+    var macroPeakingOn by rememberSaveable { mutableStateOf(true) }
 
     val latestZoom by rememberUpdatedState(uiState.unifiedZoomRatio)
     val latestMinZoom by rememberUpdatedState(uiState.unifiedZoomMin)
@@ -127,8 +132,22 @@ fun CameraScreen(
         viewfinderRef?.setLut(uiState.activeLutConfig, uiState.lookIntensity)
     }
 
-    LaunchedEffect(uiState.livePipelineState) {
-        viewfinderRef?.setPipelineState(uiState.livePipelineState)
+    LaunchedEffect(uiState.livePipelineState, macroActive, macroPeakingOn, viewfinderRef) {
+        viewfinderRef?.setPipelineState(
+            uiState.livePipelineState.copy(
+                focusPeakingEnabled = MacroCapturePolicy.effectivePeakingEnabled(
+                    macroActive = macroActive && !uiState.readout.isFrontCamera,
+                    macroPeakingOn = macroPeakingOn,
+                    userPeakingEnabled = uiState.livePipelineState.focusPeakingEnabled,
+                )
+            )
+        )
+    }
+
+    LaunchedEffect(uiState.readout.isFrontCamera) {
+        if (uiState.readout.isFrontCamera) {
+            macroActive = false
+        }
     }
 
     LaunchedEffect(uiState.liveGridActive, uiState.liveGridCells) {
@@ -169,6 +188,7 @@ fun CameraScreen(
                     if (!uiState.liveGridActive) {
                         detectTransformGestures { _, _, zoom, _ ->
                             if (abs(zoom - 1f) > 0.005f) {
+                                macroActive = false
                                 val next = (latestZoom * zoom).coerceIn(latestMinZoom, latestMaxZoom)
                                 viewModel.setUnifiedZoom(next, immediateSwitch = false)
                             }
@@ -403,7 +423,11 @@ fun CameraScreen(
                     if (uiState.mode == KameraMode.PRO) {
                         ProManualDialBar(
                             readout = uiState.readout,
-                            focusPeakingEnabled = uiState.focusPeakingEnabled,
+                            focusPeakingEnabled = MacroCapturePolicy.effectivePeakingEnabled(
+                                macroActive = macroActive && !uiState.readout.isFrontCamera,
+                                macroPeakingOn = macroPeakingOn,
+                                userPeakingEnabled = uiState.focusPeakingEnabled,
+                            ),
                             onSetEv = viewModel::setManualEv,
                             onSetIsoAuto = viewModel::setManualIsoAuto,
                             onSetIso = viewModel::setManualIso,
@@ -415,31 +439,94 @@ fun CameraScreen(
                             onSetAperture = viewModel::setManualAperture,
                             onSetAutoFocus = viewModel::setManualAutoFocus,
                             onSetFocusDistance = viewModel::setManualFocusDistance,
-                            onToggleFocusPeaking = viewModel::toggleFocusPeaking,
+                            onToggleFocusPeaking = {
+                                if (macroActive) macroPeakingOn = !macroPeakingOn else viewModel.toggleFocusPeaking()
+                            },
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
-                    // Unified continuous zoom anchors
-                    if (uiState.focalAnchors.isNotEmpty()) {
+                    val macroCandidates = cameraState.availableCameras.map { cam ->
+                        MacroCapturePolicy.LensCandidate(
+                            cameraId = cam.cameraId,
+                            isBackFacing = cam.lensType != LensType.FRONT,
+                            isUltraWide = cam.lensType == LensType.BACK_ULTRA_WIDE,
+                            isMacroType = cam.lensType == LensType.BACK_MACRO,
+                            intrinsicZoomRatio = cam.intrinsicZoomRatio,
+                            minimumFocusDistance = cam.minimumFocusDistance,
+                        )
+                    }
+                    val macroShortcutVisible = MacroCapturePolicy.shouldShowMacroShortcut(
+                        macroCandidates,
+                        isFrontCamera = uiState.readout.isFrontCamera,
+                    )
+
+                    if (macroActive && !uiState.readout.isFrontCamera) {
+                        MacroAssistBar(
+                            isAutoFocus = cameraState.isAutoFocus,
+                            focusDiopters = cameraState.focusDistance,
+                            maxFocusDiopters = cameraState.minimumFocusDistance,
+                            peakingEnabled = macroPeakingOn,
+                            onSetAutoFocus = { viewModel.setManualAutoFocus() },
+                            onSetFocusDistance = { d -> viewModel.setManualFocusDistance(d) },
+                            onTogglePeaking = { macroPeakingOn = !macroPeakingOn },
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    // Unified continuous zoom anchors + traditional macro shortcut (#59)
+                    if (uiState.focalAnchors.isNotEmpty() || macroShortcutVisible) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (macroShortcutVisible) {
+                                val macroTarget = MacroCapturePolicy.selectMacroTarget(macroCandidates)
+                                UnifiedFocalPill(
+                                    anchor = UnifiedFocalAnchor(
+                                        unifiedZoom = macroTarget?.unifiedZoom ?: 1f,
+                                        label = "微距",
+                                        focalLength35mm = null,
+                                        isOpticalNative = true,
+                                    ),
+                                    selected = macroActive,
+                                    liveZoomLabel = null,
+                                    onClick = {
+                                        if (macroActive) {
+                                            macroActive = false
+                                            val opticalZooms = uiState.focalAnchors
+                                                .filter { it.isOpticalNative }
+                                                .map { it.unifiedZoom }
+                                            val exitZoom = MacroCapturePolicy.selectMacroExitZoom(opticalZooms)
+                                            if (exitZoom != null) {
+                                                viewModel.setUnifiedZoom(exitZoom, immediateSwitch = true)
+                                            }
+                                        } else if (macroTarget != null) {
+                                            macroPeakingOn = true
+                                            macroActive = true
+                                            viewModel.setManualAutoFocus()
+                                            viewModel.setUnifiedZoom(macroTarget.unifiedZoom, immediateSwitch = true)
+                                        }
+                                    },
+                                )
+                            }
                             val activeAnchor = uiState.focalAnchors.minByOrNull {
                                 abs(it.unifiedZoom - uiState.unifiedZoomRatio)
                             }
                             uiState.focalAnchors.forEach { anchor ->
-                                val isSelected = anchor == activeAnchor &&
+                                val isSelected = !macroActive && anchor == activeAnchor &&
                                     abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) < 0.25f
                                 UnifiedFocalPill(
                                     anchor = anchor,
                                     selected = isSelected,
-                                    liveZoomLabel = if (isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
+                                    liveZoomLabel = if (!macroActive && isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
                                         uiState.equivalentFocalMm?.let { "${it}mm" }
                                             ?: UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)
                                     } else null,
-                                    onClick = { viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true) },
+                                    onClick = {
+                                        macroActive = false
+                                        viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true)
+                                    },
                                 )
                             }
                         }
