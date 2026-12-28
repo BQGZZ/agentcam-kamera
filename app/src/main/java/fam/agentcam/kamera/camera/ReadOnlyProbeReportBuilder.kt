@@ -33,7 +33,7 @@ object ReadOnlyProbeReportBuilder {
         CHAR("char", isSessionOnly = false, isRepeatingRequest = false, isCharacteristic = true),
         REQUEST("req", isSessionOnly = false, isRepeatingRequest = true, isCharacteristic = false),
         CHAR_AND_REQUEST("req+char", isSessionOnly = false, isRepeatingRequest = true, isCharacteristic = true),
-        SESSION_REQUEST("sessionReq", isSessionOnly = true, isRepeatingRequest = false, isCharacteristic = true),
+        SESSION_REQUEST("sessionReq", isSessionOnly = true, isRepeatingRequest = false, isCharacteristic = false),
         SESSION_CHAR("sessionChar", isSessionOnly = true, isRepeatingRequest = false, isCharacteristic = true),
     }
 
