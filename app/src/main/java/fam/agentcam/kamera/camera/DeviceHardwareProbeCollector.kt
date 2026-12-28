@@ -29,7 +29,6 @@ object DeviceHardwareProbeCollector {
 
     private const val TAG = "HwProbeCollector"
     private const val CONTROL_AE_MODE_LOW_LIGHT_BOOST = 6
-    private const val CAPABILITY_ULTRA_HIGH_RES = 16
 
     fun collect(context: Context): DeviceHardwareProbeReport {
         val now = Date()
@@ -82,7 +81,8 @@ object DeviceHardwareProbeCollector {
             }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+            val updatedRows = resolver.update(uri, values, null, null)
+            check(updatedRows > 0) { "Failed to finalize hardware probe file in Downloads (updatedRows=$updatedRows)" }
             fileName
         } catch (error: Throwable) {
             resolver.delete(uri, null, null)
@@ -225,7 +225,7 @@ object DeviceHardwareProbeCollector {
             supportsRaw = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW in caps,
             supportsYuvReprocessing = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_YUV_REPROCESSING in caps,
             supportsPrivateReprocessing = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_PRIVATE_REPROCESSING in caps,
-            supportsUltraHighRes = CAPABILITY_ULTRA_HIGH_RES in caps,
+            supportsUltraHighRes = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR in caps,
             supportsLowLightBoostAe = CONTROL_AE_MODE_LOW_LIGHT_BOOST in aeModes,
             availableAeModes = aeModes,
             availableShadingModes = shadingModes,
