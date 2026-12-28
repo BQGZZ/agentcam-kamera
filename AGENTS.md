@@ -14,7 +14,7 @@
 | [`README.md`](README.md) | 项目概述、`0.2.3-alpha` 基线、CI 状态徽章与同款构建命令 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 整体四层架构图、8 模块依赖图、预览/拍照双链路数据流、8 大相机技术域全景与迭代矩阵 |
 | [`ROADMAP.md`](ROADMAP.md) | 23 项问题总账（`ALG-01`~`13` / `GAP-01`~`06` / `ENG-01`~`04`）、开源合规选型矩阵、骁龙 8 Elite 映射与验收标准 |
-| [`AGENT_CHARTER.md`](AGENT_CHARTER.md) | **托管最高纲领与所有者拍板产品定稿**（托管凌驾一切、均量→修正量→总量纠正、双模式托管层级、持续托管与分项所有权、模式独立与存储阅览规则；产品方向与顺序冲突时以此为准） |
+| [`AGENT_CHARTER.md`](AGENT_CHARTER.md) | **托管最高纲领与所有者拍板产品定稿**（托管凌驾一切、滤镜/色彩预设/配方/拍摄档位名词唯一口径、场景意图归托管与 C1/C2 快照定位、多图风格提炼与后加工分享生态、硬件断链与包体审计优先级、模式独立与存储阅览；产品方向与顺序冲突时以此为准） |
 | [`UPSTREAM_AUDIT.md`](UPSTREAM_AUDIT.md) | 上游净室审计与保留的宽松许可组件清单 |
 | [`REUSE.toml`](REUSE.toml) | Apache-2.0 与第三方 SPDX 许可元数据 |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | GitHub Actions 合规门禁、`androidTest` 编译、全模块单测、Debug + Release R8 构建与 `depth.tflite` 检查 |
@@ -40,7 +40,9 @@
 3. **1 个 Issue = 1 个 PR**：认领前在 Issue 留言标明负责方，避免两个 Agent 同时修改同一个 Issue 或同一批重叠文件。
 4. **大文件改动约束**：未经用户显式授权，禁止整文件重写万行级 [`Camera2Controller.kt`](app/src/main/java/fam/agentcam/kamera/camera/Camera2Controller.kt) 或大规模重构无关模块；优先新增独立文件并做最小化接入。
 5. **同步前先拉基线**：开分支前必须先 `git fetch origin main` 拉取最新 `main` 并确认没有冲突的开放 PR；合入 `main` 后再开启下一项关联任务。
-6. **自动合并权限边界**：Kimi 已获仓库所有者授权——在其负责的 PR 满足 **CI 全绿、无 `.github/workflows/` 变更、完全符合本规范** 时，可直接以 **squash** 方式合并（配合仓库自动删除已合并分支）并在检查点向用户汇报，无需等待 Antigravity 代合。
+6. **储备模块保护（防误删红线）**：`AGENT_CHARTER.md` §8.4 与 `ROADMAP.md` `ENG-07` 列出的 A 类储备模块——包括新托管核心（`HostTotalCorrector`、`ContinuousHostMachine`）、多帧/高光参考与黄金向量类、`ALG-09` GLES 脚手架（`GlesGpuScheduler`、`RawBurstFrame` 等）、多图风格提炼种子（`LutGenerator`、`LocalImageAnalyzer`）以及带 `src/test` 单测的参考工具类——即使当前主界面尚未调用也**严禁按“孤儿文件”删除**；执行孤儿清理前必须先对照保留清单。
+7. **产品名词统一口径**：写代码或改 UI 文案时按 `AGENT_CHARTER.md` §1.2 执行，不再用“预设”同时指硬件档位与色彩配方；拍摄档位不含色彩参数、动态“防爆片”归托管。
+8. **自动合并权限边界**：Kimi 已获仓库所有者授权——在其负责的 PR 满足 **CI 全绿、无 `.github/workflows/` 变更、完全符合本规范** 时，可直接以 **squash** 方式合并（配合仓库自动删除已合并分支）并在检查点向用户汇报，无需等待 Antigravity 代合。
 
 ---
 
