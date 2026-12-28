@@ -111,4 +111,82 @@ object MacroCapturePolicy {
             String.format(Locale.US, "%.1fcm", cm)
         }
     }
+
+    // ==================== MACRO SESSION LIFECYCLE / MODE GUARD (#61) ====================
+
+    /** Android-free lifecycle signal so the session guard is deterministic on pure JVM tests. */
+    enum class MacroLifecycleSignal { ON_RESUME, ON_PAUSE, ON_STOP }
+
+    /**
+     * Single source of truth for one traditional macro assist session.
+     *
+     * [active] records macro intent; [foreground] records whether the hosting screen is resumed.
+     * UI selection, MacroAssistBar visibility and preview peaking override must all read
+     * [isMacroSessionEngaged] rather than mixing local booleans with pipeline state.
+     */
+    data class MacroSessionState(
+        val active: Boolean = false,
+        val macroPeakingOn: Boolean = true,
+        val foreground: Boolean = true,
+    )
+
+    fun initialMacroSessionState(foreground: Boolean = true): MacroSessionState =
+        MacroSessionState(foreground = foreground)
+
+    fun engageMacroSession(
+        current: MacroSessionState,
+        isFrontCamera: Boolean,
+        macroShortcutAvailable: Boolean,
+    ): MacroSessionState {
+        if (!current.foreground || isFrontCamera || !macroShortcutAvailable) {
+            return exitMacroSession(current)
+        }
+        return MacroSessionState(active = true, macroPeakingOn = true, foreground = true)
+    }
+
+    /** Clean exit restores the user's untouched global peaking preference via effectivePeakingEnabled. */
+    fun exitMacroSession(current: MacroSessionState): MacroSessionState =
+        current.copy(active = false, macroPeakingOn = true)
+
+    fun toggleMacroPeaking(current: MacroSessionState): MacroSessionState =
+        if (current.active && current.foreground) {
+            current.copy(macroPeakingOn = !current.macroPeakingOn)
+        } else {
+            current
+        }
+
+    /** ON_PAUSE / ON_STOP suspend macro override; ON_RESUME makes macro UI and peaking resume together. */
+    fun onMacroLifecycleSignal(
+        current: MacroSessionState,
+        signal: MacroLifecycleSignal,
+    ): MacroSessionState = when (signal) {
+        MacroLifecycleSignal.ON_RESUME -> current.copy(foreground = true)
+        MacroLifecycleSignal.ON_PAUSE, MacroLifecycleSignal.ON_STOP ->
+            current.copy(foreground = false)
+    }
+
+    /** Switching SNAP <-> PRO cleanly exits macro so Pro dials and MacroAssistBar never stack or fight. */
+    fun onMacroModeChanged(
+        current: MacroSessionState,
+        modeChanged: Boolean,
+    ): MacroSessionState = if (modeChanged) exitMacroSession(current) else current
+
+    /** Clears stale macro intent if front camera is selected or the macro-capable lens disappears. */
+    fun reconcileMacroSession(
+        current: MacroSessionState,
+        isFrontCamera: Boolean,
+        macroShortcutAvailable: Boolean,
+    ): MacroSessionState =
+        if (current.active && (isFrontCamera || !macroShortcutAvailable)) {
+            exitMacroSession(current)
+        } else {
+            current
+        }
+
+    /** Only predicate allowed for macro pill selected state, MacroAssistBar and peaking override. */
+    fun isMacroSessionEngaged(
+        state: MacroSessionState,
+        isFrontCamera: Boolean,
+        macroShortcutAvailable: Boolean,
+    ): Boolean = state.active && state.foreground && !isFrontCamera && macroShortcutAvailable
 }
