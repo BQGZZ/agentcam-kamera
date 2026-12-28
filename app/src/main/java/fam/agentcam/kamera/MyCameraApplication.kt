@@ -2,12 +2,14 @@ package fam.agentcam.kamera
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
 import fam.agentcam.kamera.core.capture.CaptureRecoveryWorker
 import fam.agentcam.kamera.core.capture.ScopedMediaCaptureStore
 import fam.agentcam.kamera.core.settings.OfflineGate
 import fam.agentcam.kamera.ml.SharedDepthEstimator
 import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
+import fam.agentcam.kamera.utils.AppLocaleLock
 import fam.agentcam.kamera.utils.StartupTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,10 @@ import kotlinx.coroutines.launch
 class MyCameraApplication : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocaleLock.wrap(base))
+    }
 
     override fun onCreate() {
         super.onCreate()
