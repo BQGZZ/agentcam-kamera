@@ -152,10 +152,16 @@ fun CameraScreen(
         AndroidView(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(uiState.liveGridActive) {
+                .pointerInput(uiState.liveGridActive, cameraState.getPreviewAspectRatio()) {
                     if (!uiState.liveGridActive) {
                         detectTapGestures { offset ->
-                            viewModel.focusAt(offset.x, offset.y, size.width, size.height)
+                            val box = ViewfinderAspectFit.fitCenter(
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                                cameraState.getPreviewAspectRatio(),
+                            )
+                            val (nx, ny) = ViewfinderAspectFit.toNormalizedInBox(offset.x, offset.y, box)
+                            viewModel.hardwareGateway.focusOnNormalizedPoint(nx, ny)
                         }
                     }
                 }
@@ -181,6 +187,9 @@ fun CameraScreen(
                     )
                     viewfinderRef = this
                 }
+            },
+            update = { view ->
+                view.setPreviewAspectRatio(cameraState.getPreviewAspectRatio())
             },
         )
 

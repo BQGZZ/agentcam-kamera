@@ -65,6 +65,14 @@ class KameraGlViewfinder(context: Context) : GLSurfaceView(context) {
         }
     }
 
+    /** Sets target display aspect ratio (width/height) for WYSIWYG fit-center preview. */
+    fun setPreviewAspectRatio(aspectRatio: Float) {
+        queueEvent {
+            renderer.updatePreviewAspectRatio(aspectRatio)
+            requestRender()
+        }
+    }
+
     fun setLut(lutConfig: LutConfig?, intensity: Float = 1f) {
         queueEvent {
             renderer.updateLut(lutConfig, intensity)
@@ -304,6 +312,7 @@ class KameraGlRenderer(
     private var viewHeight = 1
     private var bufferWidth = 1440
     private var bufferHeight = 1080
+    private var previewDisplayAspectRatio = 0f // <= 0: fall back to legacy scale until first Compose update
     private var loggedDrawError = false
 
     private val quadBuffer: FloatBuffer = ByteBuffer.allocateDirect(QUAD_COORDS.size * 4)
@@ -450,6 +459,7 @@ class KameraGlRenderer(
         }
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         GLES30.glUseProgram(program)
 
@@ -498,6 +508,7 @@ class KameraGlRenderer(
                 softAttenuation = state.softAttenuation,
                 preserveWeirdLight = state.preserveWeirdLight,
                 focusPeaking = state.focusPeakingEnabled,
+                fitAspectRatio = previewDisplayAspectRatio.takeIf { it.isFinite() && it > 0f },
             )
         }
 
@@ -520,15 +531,25 @@ class KameraGlRenderer(
         softAttenuation: Float,
         preserveWeirdLight: Boolean,
         focusPeaking: Boolean,
+        fitAspectRatio: Float? = null,
     ) {
-        val isPortraitView = targetH >= targetW
-        val bufShort = minOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
-        val bufLong = maxOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
-        val bufAspect = if (isPortraitView) bufShort / bufLong else bufLong / bufShort
-        val viewAspect = targetW.toFloat() / targetH.toFloat().coerceAtLeast(1f)
-        val sx = if (bufAspect > viewAspect) bufAspect / viewAspect else 1f
-        val sy = if (bufAspect < viewAspect) viewAspect / bufAspect else 1f
-        GLES30.glUniform2f(uScaleLoc, sx, sy)
+        val explicitAspect = fitAspectRatio?.takeIf { it.isFinite() && it > 0f }
+        if (explicitAspect != null) {
+            // WYSIWYG fit-center: render full preview stream inside centered target aspect box
+            // (same rect as GridOverlay / LevelIndicatorOverlay), leaving black margins outside.
+            val fit = ViewfinderAspectFit.fitCenter(targetW.toFloat(), targetH.toFloat(), explicitAspect)
+            GLES30.glUniform2f(uScaleLoc, fit.scaleX, fit.scaleY)
+        } else {
+            // Legacy fill/crop path kept only for 2x3 split-grid cells and offscreen analysis FBOs.
+            val isPortraitView = targetH >= targetW
+            val bufShort = minOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
+            val bufLong = maxOf(bufferWidth, bufferHeight).toFloat().coerceAtLeast(1f)
+            val bufAspect = if (isPortraitView) bufShort / bufLong else bufLong / bufShort
+            val viewAspect = targetW.toFloat() / targetH.toFloat().coerceAtLeast(1f)
+            val sx = if (bufAspect > viewAspect) bufAspect / viewAspect else 1f
+            val sy = if (bufAspect < viewAspect) viewAspect / bufAspect else 1f
+            GLES30.glUniform2f(uScaleLoc, sx, sy)
+        }
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         val boundLut = if (activeLutTexId != 0) activeLutTexId else dummyLutTextureId
@@ -624,6 +645,12 @@ class KameraGlRenderer(
         bufferWidth = width
         bufferHeight = height
         surfaceTexture?.setDefaultBufferSize(width, height)
+    }
+
+    fun updatePreviewAspectRatio(aspectRatio: Float) {
+        if (!aspectRatio.isFinite() || aspectRatio <= 0f) return
+        if (previewDisplayAspectRatio == aspectRatio) return
+        previewDisplayAspectRatio = aspectRatio
     }
 
     fun updatePipelineState(state: LiveColorPipelineState) {
