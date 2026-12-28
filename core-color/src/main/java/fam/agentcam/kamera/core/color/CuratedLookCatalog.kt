@@ -63,15 +63,15 @@ object CuratedLookCatalog {
             listOf(0xFF4A342E.toInt(), 0xFFD69F8A.toInt(), 0xFFF9EAE1.toInt()),
         ),
         "ricoh_positive" to BuiltInMeta(
-            "街头高反差", "理光正片 · 浓郁锐利街拍", LookCategory.CURATED_CORE,
+            "街头高反差", "高对比正片 · 浓郁锐利街拍", LookCategory.CURATED_CORE,
             listOf(0xFF1A222B.toInt(), 0xFFC45B37.toInt(), 0xFFE8C87E.toInt()),
         ),
         "cc" to BuiltInMeta(
-            "暖调胶片", "富士 Classic Chrome · 克制暖棕", LookCategory.CURATED_CORE,
+            "暖调胶片", "经典暖棕 · 克制影调", LookCategory.CURATED_CORE,
             listOf(0xFF2E3538.toInt(), 0xFFB88760.toInt(), 0xFFEADCC6.toInt()),
         ),
         "nc" to BuiltInMeta(
-            "清冷日系", "富士 Classic Neg · 青绿暗部", LookCategory.CURATED_CORE,
+            "清冷日系", "清冷负片 · 青绿暗部", LookCategory.CURATED_CORE,
             listOf(0xFF1F3839.toInt(), 0xFF6B938D.toInt(), 0xFFE2E6DA.toInt()),
         ),
         "monochrome" to BuiltInMeta(
@@ -84,56 +84,56 @@ object CuratedLookCatalog {
             listOf(0xFF263038.toInt(), 0xFF7F99A8.toInt(), 0xFFF0EFEA.toInt()),
         ),
         "leica_m9" to BuiltInMeta(
-            "徕卡 CCD", "厚重蓝调与德味暗部", LookCategory.DIGITAL_STYLE,
+            "蓝调厚影", "厚重蓝调与油润暗部", LookCategory.DIGITAL_STYLE,
             listOf(0xFF1E293D.toInt(), 0xFF8C6954.toInt(), 0xFFE5DFD5.toInt()),
         ),
         "lumix_s9" to BuiltInMeta(
-            "松下 S9", "现代通透影调", LookCategory.DIGITAL_STYLE,
+            "清透现代", "现代通透影调", LookCategory.DIGITAL_STYLE,
             listOf(0xFF24303C.toInt(), 0xFF6E8FA6.toInt(), 0xFFEDF0F2.toInt()),
         ),
         "pentax_bright" to BuiltInMeta(
-            "宾得明亮", "清亮雅致风光色", LookCategory.DIGITAL_STYLE,
+            "清亮风光", "清亮雅致 · 风光向", LookCategory.DIGITAL_STYLE,
             listOf(0xFF2D4339.toInt(), 0xFF7FA682.toInt(), 0xFFF2F5E8.toInt()),
         ),
         "ricoh_negative" to BuiltInMeta(
-            "理光负片", "低饱和柔和人文负片", LookCategory.DIGITAL_STYLE,
+            "柔和负片", "低饱和人文 · 细腻过渡", LookCategory.DIGITAL_STYLE,
             listOf(0xFF36393F.toInt(), 0xFF9E9489.toInt(), 0xFFE7E2D9.toInt()),
         ),
         "sony_fl2" to BuiltInMeta(
-            "索尼 FL2", "胶片质感微青调", LookCategory.DIGITAL_STYLE,
+            "微青胶片", "胶片质感 · 清透微青调", LookCategory.DIGITAL_STYLE,
             listOf(0xFF22333B.toInt(), 0xFF7B9095.toInt(), 0xFFE6E8E3.toInt()),
         ),
         // Secondary Film library
         "film_kodak_portra_400" to BuiltInMeta(
-            "柯达 Portra 400", "经典细腻人像暖肤色", LookCategory.FILM_STYLE,
+            "细腻暖肤", "经典细腻人像暖肤色", LookCategory.FILM_STYLE,
             listOf(0xFF47372D.toInt(), 0xFFC99B7B.toInt(), 0xFFF6E7D4.toInt()),
         ),
         "film_kodak_gold_200" to BuiltInMeta(
-            "柯达金 200", "阳光复古琥珀暖色", LookCategory.FILM_STYLE,
+            "琥珀暖金", "阳光复古琥珀暖色", LookCategory.FILM_STYLE,
             listOf(0xFF4B3321.toInt(), 0xFFD99F4C.toInt(), 0xFFF7E4B5.toInt()),
         ),
         "film_fujifilm_pro_400h" to BuiltInMeta(
-            "富士 Pro 400H", "柔雾青白空气感", LookCategory.FILM_STYLE,
+            "青白柔雾", "轻盈空气感 · 柔和低反差", LookCategory.FILM_STYLE,
             listOf(0xFF2F4442.toInt(), 0xFF8FB3AC.toInt(), 0xFFECF2EE.toInt()),
         ),
         "film_fujifilm_c200" to BuiltInMeta(
-            "富士 C200", "日常清新胶片绿", LookCategory.FILM_STYLE,
+            "清新绿意", "日常清新胶片绿", LookCategory.FILM_STYLE,
             listOf(0xFF293B2F.toInt(), 0xFF6E9C74.toInt(), 0xFFE9EBD8.toInt()),
         ),
         "film_kodak_5207" to BuiltInMeta(
-            "电影卷 5207", "日光 250D 电影暖青", LookCategory.FILM_STYLE,
+            "日光电影卷", "日光暖青电影影调", LookCategory.FILM_STYLE,
             listOf(0xFF1F303B.toInt(), 0xFFB08462.toInt(), 0xFFF0E1C8.toInt()),
         ),
         "film_kodak_5219" to BuiltInMeta(
-            "电影卷 5219", "灯光 500T 暗夜霓虹", LookCategory.FILM_STYLE,
+            "灯光电影卷", "暗光霓虹电影影调", LookCategory.FILM_STYLE,
             listOf(0xFF162638.toInt(), 0xFF4E7A8C.toInt(), 0xFFE2B484.toInt()),
         ),
         "film_kodak_ektar_100" to BuiltInMeta(
-            "柯达 Ektar 100", "高饱和艳丽风光卷", LookCategory.FILM_STYLE,
+            "浓郁风光卷", "高饱和艳丽 · 风光向", LookCategory.FILM_STYLE,
             listOf(0xFF3D2224.toInt(), 0xFFC74E3E.toInt(), 0xFFF2C879.toInt()),
         ),
         "film_kodak_gc_400" to BuiltInMeta(
-            "柯达全能 400", "浓郁颗粒日常胶片", LookCategory.FILM_STYLE,
+            "颗粒日常", "浓郁颗粒感 · 日常胶片", LookCategory.FILM_STYLE,
             listOf(0xFF3E2D24.toInt(), 0xFFC28C5C.toInt(), 0xFFF2DEC0.toInt()),
         ),
     )
