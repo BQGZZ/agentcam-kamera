@@ -152,7 +152,7 @@ object ApertureVendorProbe {
         val stops = parsePlausibleApertureStopsFromText(key.currentValueText)
         if (stops.isNotEmpty()) {
             score += 15
-            reasons += "当前值落在合理光圈物理区间 ${MIN_PLAUSIBLE_APERTURE}..${MAX_PLAUSIBLE_APERTURE}"
+            reasons += "当前值落在合理光圈物理区间 ${MIN_PLAUSIBLE_APERTURE}..$MAX_PLAUSIBLE_APERTURE"
         }
 
         return RankedCandidate(
