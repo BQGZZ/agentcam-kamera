@@ -141,10 +141,14 @@ object CuratedLookCatalog {
     fun isExcludedLegacyLut(id: String): Boolean =
         id in EXCLUDED_LEGACY_IDS || id.startsWith("log_restore_")
 
-    /** Builds the complete curated look catalog from available built-in LUT IDs + custom recipes. */
+    /**
+     * Builds the complete curated look catalog from available built-in LUT IDs + custom recipes.
+     * Optional [baseLutSamplerForId] lets custom recipes render swatches through their base LUT first.
+     */
     fun buildCatalog(
         availableBuiltInIds: List<Pair<String, String>>,
         customRecipes: List<ColorRecipe>,
+        baseLutSamplerForId: ((String) -> ((FloatArray) -> FloatArray)?)? = null,
     ): List<LookDescriptor> {
         val out = ArrayList<LookDescriptor>()
         val builtInMap = LinkedHashMap<String, LookDescriptor>()
@@ -182,7 +186,9 @@ object CuratedLookCatalog {
                 titleZh = recipe.name,
                 subtitleZh = "自调色彩配方",
                 category = LookCategory.CUSTOM_RECIPE,
-                paletteArgb = recipe.previewPaletteArgb(),
+                paletteArgb = recipe.previewPaletteArgb(
+                    baseLutSample = recipe.baseLutId?.let { id -> baseLutSamplerForId?.invoke(id) },
+                ),
                 isCustomRecipe = true,
                 recipe = recipe,
             )

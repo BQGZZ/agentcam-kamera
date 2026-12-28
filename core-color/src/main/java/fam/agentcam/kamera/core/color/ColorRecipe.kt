@@ -55,12 +55,27 @@ data class ColorRecipe(
             fade < 0.005f &&
             grain < 0.005f
 
-    /** Derives a glanceable 3-color swatch (shadow / midtone / highlight) for UI cards. */
-    fun previewPaletteArgb(): List<Int> {
-        val shadow = applyToSrgb(0.18f, 0.18f, 0.20f)
-        val mid = applyToSrgb(0.55f, 0.50f, 0.46f)
-        val high = applyToSrgb(0.86f, 0.85f, 0.82f)
-        return listOf(packArgb(shadow), packArgb(mid), packArgb(high))
+    /**
+     * Derives a glanceable 3-color swatch (shadow / midtone / highlight) for UI cards.
+     *
+     * When [baseLutId] is set and [baseLutSample] is provided, evaluates the base LUT before
+     * recipe adjustments so swatch colors match LUT -> Recipe render order in baking.
+     * Omitting [baseLutSample] keeps the legacy pure-recipe swatch behavior.
+     */
+    fun previewPaletteArgb(baseLutSample: ((FloatArray) -> FloatArray)? = null): List<Int> {
+        val baseSamples = listOf(
+            floatArrayOf(0.18f, 0.18f, 0.20f),
+            floatArrayOf(0.55f, 0.50f, 0.46f),
+            floatArrayOf(0.86f, 0.85f, 0.82f),
+        )
+        return baseSamples.map { base ->
+            val input = if (baseLutId != null && baseLutSample != null) {
+                baseLutSample.invoke(base)
+            } else {
+                base
+            }
+            packArgb(applyToSrgb(input[0], input[1], input[2]))
+        }
     }
 
     /** Exact scalar RGB evaluation matching the GLES fragment shader formula. */
