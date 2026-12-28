@@ -2,6 +2,7 @@ package fam.agentcam.kamera
 
 import android.Manifest
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -46,6 +47,7 @@ import fam.agentcam.kamera.ui.camera.CameraScreen
 import fam.agentcam.kamera.ui.settings.SettingsScreen
 import fam.agentcam.kamera.ui.studio.StudioGalleryScreen
 import fam.agentcam.kamera.ui.theme.KameraTheme
+import fam.agentcam.kamera.utils.AppLocaleLock
 import fam.agentcam.kamera.viewmodel.KameraViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,6 +98,10 @@ open class MainActivity : ComponentActivity() {
 
     open fun openUnlocked(route: String) {
         sanitizeExternalRoute(route)?.let { pendingRoute = it }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleLock.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
