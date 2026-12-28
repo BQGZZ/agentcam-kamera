@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +60,7 @@ import fam.agentcam.kamera.camera.UnifiedZoomCoordinator
 import fam.agentcam.kamera.core.capture.KameraFlashMode
 import fam.agentcam.kamera.core.capture.KameraTimerMode
 import fam.agentcam.kamera.core.color.ColorRecipe
+import fam.agentcam.kamera.core.color.LiveColorPipelineState
 import fam.agentcam.kamera.core.settings.KameraMode
 import fam.agentcam.kamera.feature.camera.AgentTuneBar
 import fam.agentcam.kamera.feature.camera.DualModePill
@@ -97,20 +97,92 @@ fun CameraScreen(
     var quickDrawerOpen by remember { mutableStateOf(false) }
     var styleSheetOpen by remember { mutableStateOf(false) }
     var viewfinderRef by remember { mutableStateOf<KameraGlViewfinder?>(null) }
-    var macroActive by rememberSaveable { mutableStateOf(false) }
-    var macroPeakingOn by rememberSaveable { mutableStateOf(true) }
+    // Ephemeral traditional macro session: intentionally plain remember so recreation starts clean.
+    var macroSession by remember { mutableStateOf(MacroCapturePolicy.initialMacroSessionState()) }
 
     val latestZoom by rememberUpdatedState(uiState.unifiedZoomRatio)
     val latestMinZoom by rememberUpdatedState(uiState.unifiedZoomMin)
     val latestMaxZoom by rememberUpdatedState(uiState.unifiedZoomMax)
+
+    val macroCandidates = cameraState.availableCameras.map { cam ->
+        MacroCapturePolicy.LensCandidate(
+            cameraId = cam.cameraId,
+            isBackFacing = cam.lensType != LensType.FRONT,
+            isUltraWide = cam.lensType == LensType.BACK_ULTRA_WIDE,
+            isMacroType = cam.lensType == LensType.BACK_MACRO,
+            intrinsicZoomRatio = cam.intrinsicZoomRatio,
+            minimumFocusDistance = cam.minimumFocusDistance,
+        )
+    }
+    val macroShortcutVisible = MacroCapturePolicy.shouldShowMacroShortcut(
+        macroCandidates,
+        isFrontCamera = uiState.readout.isFrontCamera,
+    )
+    val macroTarget = MacroCapturePolicy.selectMacroTarget(macroCandidates)
+    // Single predicate shared by macro pill selected state, MacroAssistBar, Pro dial and GL peaking.
+    val macroEngaged = MacroCapturePolicy.isMacroSessionEngaged(
+        state = macroSession,
+        isFrontCamera = uiState.readout.isFrontCamera,
+        macroShortcutAvailable = macroShortcutVisible,
+    )
+    val effectivePipelineState = macroEffectivePipelineState(
+        base = uiState.livePipelineState,
+        macroEngaged = macroEngaged,
+        macroPeakingOn = macroSession.macroPeakingOn,
+    )
+    val latestBasePipelineState by rememberUpdatedState(uiState.livePipelineState)
+    val latestMacroSession by rememberUpdatedState(macroSession)
+    val latestMacroContext by rememberUpdatedState(
+        Pair(uiState.readout.isFrontCamera, macroShortcutVisible),
+    )
 
     DisposableEffect(lifecycleOwner, viewfinderRef) {
         val view = viewfinderRef
         viewModel.bindAnalysisFrameRequester(view?.let { vf -> { cb -> vf.requestAnalysisFrame(cb) } })
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> view?.onResume()
-                Lifecycle.Event.ON_PAUSE -> view?.onPause()
+                Lifecycle.Event.ON_RESUME -> {
+                    val resumed = MacroCapturePolicy.onMacroLifecycleSignal(
+                        latestMacroSession,
+                        MacroCapturePolicy.MacroLifecycleSignal.ON_RESUME,
+                    )
+                    macroSession = resumed
+                    // Queue BEFORE view.onResume(): AOSP GLThread drains mEventQueue before drawing
+                    // the first post-resume frame (for which onResume waits), avoiding a 1-frame flash.
+                    view?.setPipelineState(
+                        macroEffectivePipelineState(
+                            base = latestBasePipelineState,
+                            macroEngaged = MacroCapturePolicy.isMacroSessionEngaged(
+                                state = resumed,
+                                isFrontCamera = latestMacroContext.first,
+                                macroShortcutAvailable = latestMacroContext.second,
+                            ),
+                            macroPeakingOn = resumed.macroPeakingOn,
+                        )
+                    )
+                    view?.onResume()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    // Queue user-preference peaking before GLSurfaceView parks its GL thread.
+                    view?.setPipelineState(
+                        macroEffectivePipelineState(
+                            base = latestBasePipelineState,
+                            macroEngaged = false,
+                            macroPeakingOn = latestMacroSession.macroPeakingOn,
+                        )
+                    )
+                    macroSession = MacroCapturePolicy.onMacroLifecycleSignal(
+                        latestMacroSession,
+                        MacroCapturePolicy.MacroLifecycleSignal.ON_PAUSE,
+                    )
+                    view?.onPause()
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    macroSession = MacroCapturePolicy.onMacroLifecycleSignal(
+                        latestMacroSession,
+                        MacroCapturePolicy.MacroLifecycleSignal.ON_STOP,
+                    )
+                }
                 else -> Unit
             }
         }
@@ -132,22 +204,24 @@ fun CameraScreen(
         viewfinderRef?.setLut(uiState.activeLutConfig, uiState.lookIntensity)
     }
 
-    LaunchedEffect(uiState.livePipelineState, macroActive, macroPeakingOn, viewfinderRef) {
-        viewfinderRef?.setPipelineState(
-            uiState.livePipelineState.copy(
-                focusPeakingEnabled = MacroCapturePolicy.effectivePeakingEnabled(
-                    macroActive = macroActive && !uiState.readout.isFrontCamera,
-                    macroPeakingOn = macroPeakingOn,
-                    userPeakingEnabled = uiState.livePipelineState.focusPeakingEnabled,
-                )
-            )
-        )
+    LaunchedEffect(effectivePipelineState, viewfinderRef) {
+        viewfinderRef?.setPipelineState(effectivePipelineState)
     }
 
-    LaunchedEffect(uiState.readout.isFrontCamera) {
-        if (uiState.readout.isFrontCamera) {
-            macroActive = false
-        }
+    // Also covers external setMode calls (hardware keys / intents) that do not go through DualModePill.
+    var lastObservedMode by remember { mutableStateOf(uiState.mode) }
+    LaunchedEffect(uiState.mode) {
+        val changed = uiState.mode != lastObservedMode
+        lastObservedMode = uiState.mode
+        macroSession = MacroCapturePolicy.onMacroModeChanged(macroSession, modeChanged = changed)
+    }
+
+    LaunchedEffect(uiState.readout.isFrontCamera, macroShortcutVisible) {
+        macroSession = MacroCapturePolicy.reconcileMacroSession(
+            current = macroSession,
+            isFrontCamera = uiState.readout.isFrontCamera,
+            macroShortcutAvailable = macroShortcutVisible,
+        )
     }
 
     LaunchedEffect(uiState.liveGridActive, uiState.liveGridCells) {
@@ -188,7 +262,7 @@ fun CameraScreen(
                     if (!uiState.liveGridActive) {
                         detectTransformGestures { _, _, zoom, _ ->
                             if (abs(zoom - 1f) > 0.005f) {
-                                macroActive = false
+                                macroSession = MacroCapturePolicy.exitMacroSession(macroSession)
                                 val next = (latestZoom * zoom).coerceIn(latestMinZoom, latestMaxZoom)
                                 viewModel.setUnifiedZoom(next, immediateSwitch = false)
                             }
@@ -284,7 +358,10 @@ fun CameraScreen(
                 ) {
                     DualModePill(
                         currentMode = uiState.mode,
-                        onSelectMode = viewModel::setMode,
+                        onSelectMode = { targetMode ->
+                            macroSession = MacroCapturePolicy.exitMacroSession(macroSession)
+                            viewModel.setMode(targetMode)
+                        },
                     )
 
                     Row(
@@ -423,11 +500,7 @@ fun CameraScreen(
                     if (uiState.mode == KameraMode.PRO) {
                         ProManualDialBar(
                             readout = uiState.readout,
-                            focusPeakingEnabled = MacroCapturePolicy.effectivePeakingEnabled(
-                                macroActive = macroActive && !uiState.readout.isFrontCamera,
-                                macroPeakingOn = macroPeakingOn,
-                                userPeakingEnabled = uiState.focusPeakingEnabled,
-                            ),
+                            focusPeakingEnabled = effectivePipelineState.focusPeakingEnabled,
                             onSetEv = viewModel::setManualEv,
                             onSetIsoAuto = viewModel::setManualIsoAuto,
                             onSetIso = viewModel::setManualIso,
@@ -440,36 +513,27 @@ fun CameraScreen(
                             onSetAutoFocus = viewModel::setManualAutoFocus,
                             onSetFocusDistance = viewModel::setManualFocusDistance,
                             onToggleFocusPeaking = {
-                                if (macroActive) macroPeakingOn = !macroPeakingOn else viewModel.toggleFocusPeaking()
+                                if (macroEngaged) {
+                                    macroSession = MacroCapturePolicy.toggleMacroPeaking(macroSession)
+                                } else {
+                                    viewModel.toggleFocusPeaking()
+                                }
                             },
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
-                    val macroCandidates = cameraState.availableCameras.map { cam ->
-                        MacroCapturePolicy.LensCandidate(
-                            cameraId = cam.cameraId,
-                            isBackFacing = cam.lensType != LensType.FRONT,
-                            isUltraWide = cam.lensType == LensType.BACK_ULTRA_WIDE,
-                            isMacroType = cam.lensType == LensType.BACK_MACRO,
-                            intrinsicZoomRatio = cam.intrinsicZoomRatio,
-                            minimumFocusDistance = cam.minimumFocusDistance,
-                        )
-                    }
-                    val macroShortcutVisible = MacroCapturePolicy.shouldShowMacroShortcut(
-                        macroCandidates,
-                        isFrontCamera = uiState.readout.isFrontCamera,
-                    )
-
-                    if (macroActive && !uiState.readout.isFrontCamera) {
+                    if (macroEngaged) {
                         MacroAssistBar(
                             isAutoFocus = cameraState.isAutoFocus,
                             focusDiopters = cameraState.focusDistance,
                             maxFocusDiopters = cameraState.minimumFocusDistance,
-                            peakingEnabled = macroPeakingOn,
+                            peakingEnabled = macroSession.macroPeakingOn,
                             onSetAutoFocus = { viewModel.setManualAutoFocus() },
                             onSetFocusDistance = { d -> viewModel.setManualFocusDistance(d) },
-                            onTogglePeaking = { macroPeakingOn = !macroPeakingOn },
+                            onTogglePeaking = {
+                                macroSession = MacroCapturePolicy.toggleMacroPeaking(macroSession)
+                            },
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                     }
@@ -481,7 +545,6 @@ fun CameraScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (macroShortcutVisible) {
-                                val macroTarget = MacroCapturePolicy.selectMacroTarget(macroCandidates)
                                 UnifiedFocalPill(
                                     anchor = UnifiedFocalAnchor(
                                         unifiedZoom = macroTarget?.unifiedZoom ?: 1f,
@@ -489,11 +552,11 @@ fun CameraScreen(
                                         focalLength35mm = null,
                                         isOpticalNative = true,
                                     ),
-                                    selected = macroActive,
+                                    selected = macroEngaged,
                                     liveZoomLabel = null,
                                     onClick = {
-                                        if (macroActive) {
-                                            macroActive = false
+                                        if (macroEngaged) {
+                                            macroSession = MacroCapturePolicy.exitMacroSession(macroSession)
                                             val opticalZooms = uiState.focalAnchors
                                                 .filter { it.isOpticalNative }
                                                 .map { it.unifiedZoom }
@@ -502,8 +565,11 @@ fun CameraScreen(
                                                 viewModel.setUnifiedZoom(exitZoom, immediateSwitch = true)
                                             }
                                         } else if (macroTarget != null) {
-                                            macroPeakingOn = true
-                                            macroActive = true
+                                            macroSession = MacroCapturePolicy.engageMacroSession(
+                                                current = macroSession,
+                                                isFrontCamera = uiState.readout.isFrontCamera,
+                                                macroShortcutAvailable = macroShortcutVisible,
+                                            )
                                             viewModel.setManualAutoFocus()
                                             viewModel.setUnifiedZoom(macroTarget.unifiedZoom, immediateSwitch = true)
                                         }
@@ -514,17 +580,17 @@ fun CameraScreen(
                                 abs(it.unifiedZoom - uiState.unifiedZoomRatio)
                             }
                             uiState.focalAnchors.forEach { anchor ->
-                                val isSelected = !macroActive && anchor == activeAnchor &&
+                                val isSelected = !macroEngaged && anchor == activeAnchor &&
                                     abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) < 0.25f
                                 UnifiedFocalPill(
                                     anchor = anchor,
                                     selected = isSelected,
-                                    liveZoomLabel = if (!macroActive && isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
+                                    liveZoomLabel = if (!macroEngaged && isSelected && abs(anchor.unifiedZoom - uiState.unifiedZoomRatio) > 0.08f) {
                                         uiState.equivalentFocalMm?.let { "${it}mm" }
                                             ?: UnifiedZoomCoordinator.formatZoomLabel(uiState.unifiedZoomRatio)
                                     } else null,
                                     onClick = {
-                                        macroActive = false
+                                        macroSession = MacroCapturePolicy.exitMacroSession(macroSession)
                                         viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true)
                                     },
                                 )
@@ -653,6 +719,18 @@ fun CameraScreen(
         }
     }
 }
+
+private fun macroEffectivePipelineState(
+    base: LiveColorPipelineState,
+    macroEngaged: Boolean,
+    macroPeakingOn: Boolean,
+): LiveColorPipelineState = base.copy(
+    focusPeakingEnabled = MacroCapturePolicy.effectivePeakingEnabled(
+        macroActive = macroEngaged,
+        macroPeakingOn = macroPeakingOn,
+        userPeakingEnabled = base.focusPeakingEnabled,
+    ),
+)
 
 @Composable
 private fun UnifiedFocalPill(
