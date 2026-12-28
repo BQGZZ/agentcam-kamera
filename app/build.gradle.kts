@@ -19,6 +19,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // 主界面当前为中英文硬编码文案，先只打包中文简繁与英文资源，避免系统语言切换出现多国语言菜单混排；
+        // 仓库内其余翻译源文件保留不删，后续完整国际化时再放开。
+        resConfigs("zh-rCN", "zh-rTW", "en")
+
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
