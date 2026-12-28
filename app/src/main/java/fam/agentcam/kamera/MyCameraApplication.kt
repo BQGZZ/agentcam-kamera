@@ -3,6 +3,7 @@ package fam.agentcam.kamera
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import fam.agentcam.kamera.camera.ReadOnlyHardwareDiagnostics
 import fam.agentcam.kamera.core.capture.CaptureRecoveryWorker
 import fam.agentcam.kamera.core.capture.ScopedMediaCaptureStore
 import fam.agentcam.kamera.core.settings.OfflineGate
@@ -10,11 +11,13 @@ import fam.agentcam.kamera.ml.SharedDepthEstimator
 import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
 import fam.agentcam.kamera.utils.AppLocaleLock
+import fam.agentcam.kamera.utils.PLog
 import fam.agentcam.kamera.utils.StartupTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Clean-room Application entry point for AgentKamera (fam.agentcam.kamera).
@@ -39,6 +42,11 @@ class MyCameraApplication : Application() {
         OfflineGate.setModelDownloadAllowed(false)
         RawColorCalibrationPolicy.mode = RawColorCalibrationMode.DEFAULT
         CaptureRecoveryWorker.enqueue(this)
+        ReadOnlyHardwareDiagnostics.probeAllCameraMetadataAsync(this)
+        PLog.i(
+            "AppLocale",
+            "lockedTag=${AppLocaleLock.LOCALE_TAG}, locales=${resources.configuration.locales}, defaultLocale=${Locale.getDefault().toLanguageTag()}"
+        )
         appScope.launch {
             ScopedMediaCaptureStore.sweepStaleDngStageCache(this@MyCameraApplication)
         }

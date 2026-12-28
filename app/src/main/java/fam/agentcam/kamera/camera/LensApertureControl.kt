@@ -99,6 +99,9 @@ internal class LensApertureControl private constructor(
             supportsStandardControl: Boolean,
         ): LensApertureCapabilities {
             if (characteristics == null) return LensApertureCapabilities()
+            ReadOnlyHardwareDiagnostics.onSessionRequestBuilderReady(
+                openCameraId, characteristics, logicalCharacteristics, requestBuilder,
+            )
             val standardApertures = characteristics
                 .readMetadataOrNull(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)
                 ?.asIterable()
