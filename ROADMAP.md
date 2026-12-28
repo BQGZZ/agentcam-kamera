@@ -53,8 +53,8 @@
 
 | 编号 | 优先级 | 问题描述 | 代码位置与符号 | 实际影响 | 修复方向 | 目标版本 |
 |---|---|---|---|---|---|---|
-| `ENG-01` | **P1** | `app/src/androidTest/` 中 3 个仪器测试文件引用了已在 `0A`/`0.2.2` 删除的类，且 CI 未编译 `androidTest` 导致静默损坏 | [`OglBokehProcessorShaderTest.kt`](app/src/androidTest/java/fam/agentcam/kamera/processor/OglBokehProcessorShaderTest.kt)（引用已删 `OglBokehProcessor`）、[`GlesYuvStackerShaderTest.kt`](app/src/androidTest/java/fam/agentcam/kamera/processor/GlesYuvStackerShaderTest.kt)（引用已删 `GlesYuvStacker`）、[`Jpeg444ExportEncoderTest.kt`](app/src/androidTest/java/fam/agentcam/kamera/gallery/Jpeg444ExportEncoderTest.kt)（引用已删 `Jpeg444ExportEncoder` / `GainmapResult`）；CI 见 [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | 一旦运行 `connectedAndroidTest` 或 `compileDebugAndroidTestKotlin` 即会编译失败（注：本次离线预检时还遭遇 Maven Central HTTP 429） | 移除过期测试或随新 GPU 管线重写，并在 CI 中增加 `compileDebugAndroidTestKotlin` 门禁 | `0.2.3-alpha` |
-| `ENG-02` | **P2** | 无引用孤儿源码文件 | [`BokehPassTiming.kt`](app/src/main/java/fam/agentcam/kamera/processor/BokehPassTiming.kt) | 增加维护噪音 | 确认无用后删除（或重构为通用 `GpuPassTiming`） | `0.2.3-alpha` |
+| `ENG-01` | **P1** | `app/src/androidTest/` 中 4 个仪器测试文件引用了已在 `0A`/`0.2.2` 删除的类，且 CI 未编译 `androidTest` 导致静默损坏 | 已删除 `OglBokehProcessorShaderTest.kt`、`GlesYuvStackerShaderTest.kt`、`Jpeg444ExportEncoderTest.kt`、`RawDefaultCropOverrideTest.kt`（保留有效的 `IszLensConfig` 用例迁移至 [`IszLensConfigTest.kt`](app/src/test/java/fam/agentcam/kamera/camera/IszLensConfigTest.kt)）；CI 见 [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | 一旦运行 `connectedAndroidTest` 或 `compileDebugAndroidTestKotlin` 即会编译失败 | **已移除 4 个损坏测试（并将有效用例迁入 JVM 单测），已在 CI 增加 `:app:compileDebugAndroidTestKotlin` 门禁（本 PR 交付，待 CI 全绿后合入）** | 已完成（待合并） |
+| `ENG-02` | **P2** | 无引用孤儿源码文件 | 已删除 `BokehPassTiming.kt` | 增加维护噪音 | **已删除无引用孤儿文件（本 PR 交付，待 CI 全绿后合入）** | 已完成（待合并） |
 | `ENG-03` | **P2** | `README.md` 仍停留在 Milestone 0A 描述，未同步 `0.2.2-alpha` 现状与 `ROADMAP.md` 入口 | [`README.md`](README.md) | 文档与仓库实际版本状态脱节 | **已完成（本次同步）** | 已完成 |
 | `ENG-04` | **P2** | 本地 `main` 分支（至 `2c74448`）尚未推送至远程 GitHub 仓库 | 本地 git 仓库 | 远端未同步、CI 工作流未在 GitHub 端触发 | **本次同步推至私有仓库 `BQGZZ/agentcam-kamera`** | 已纳入本次初始化 |
 

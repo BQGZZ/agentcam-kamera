@@ -132,4 +132,32 @@ class IszLensConfigTest {
         assertEquals(nativeCrop, nativeCrop.scaledForOutput(Float.NaN))
         assertEquals(nativeCrop, nativeCrop.scaledForOutput(0f))
     }
+
+    @Test
+    fun portraitSettingsConvertToSensorEdgesForEverySensorOrientation() {
+        val portraitCrop = RawBlackBorderCrop(
+            leftPx = 10,
+            topPx = 20,
+            rightPx = 30,
+            bottomPx = 40,
+        )
+        val expectedSensorCrop = mapOf(
+            0 to RawBlackBorderCrop(10, 20, 30, 40),
+            90 to RawBlackBorderCrop(20, 30, 40, 10),
+            180 to RawBlackBorderCrop(30, 40, 10, 20),
+            270 to RawBlackBorderCrop(40, 10, 20, 30),
+        )
+
+        expectedSensorCrop.forEach { (sensorRotation, expected) ->
+            val sensorCrop = IszLensConfig.portraitCropToSensor(
+                portraitCrop = portraitCrop,
+                sensorRotation = sensorRotation,
+            )
+            assertEquals(expected, sensorCrop)
+            assertEquals(
+                portraitCrop,
+                IszLensConfig.sensorCropToPortrait(sensorCrop, sensorRotation),
+            )
+        }
+    }
 }
