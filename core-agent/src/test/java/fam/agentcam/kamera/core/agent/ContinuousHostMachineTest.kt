@@ -103,6 +103,28 @@ class ContinuousHostMachineTest {
     }
 
     @Test
+    fun manualTouchSummaryKeepsAllUserHeldParamsBeforeAnyNewPlan() {
+        val s0 = ContinuousHostMachine.start(baseline, IntentSpec(), nowMs = 0L)
+        val s1 = ContinuousHostMachine.onUserManualTouch(s0, setOf(HostParam.ISO))
+        val s2 = ContinuousHostMachine.onUserManualTouch(s1, setOf(HostParam.SHUTTER))
+
+        // Without calling onPlanReady in between, ISO must still appear in summary notes
+        assertEquals(setOf(HostParam.ISO, HostParam.SHUTTER), s2.userHeldParams)
+        val heldLines2 = s2.summaryLines.filter { it.startsWith("手动保留项") }
+        assertEquals(1, heldLines2.size)
+        assertEquals("手动保留项（托管不改动）：ISO、快门", heldLines2.single())
+
+        val s3 = ContinuousHostMachine.onUserManualTouch(s2, setOf(HostParam.APERTURE, HostParam.EXPOSURE_COMP))
+        val heldLines3 = s3.summaryLines.filter { it.startsWith("手动保留项") }
+        assertEquals(listOf("手动保留项（托管不改动）：曝光补偿、ISO、快门、光圈"), heldLines3)
+        // Non-held startup note preserved, never truncated
+        assertTrue(s3.summaryLines.first().startsWith("托管已开启"))
+
+        // Repeated touch on already-held params remains a no-op
+        assertEquals(s3, ContinuousHostMachine.onUserManualTouch(s3, setOf(HostParam.ISO)))
+    }
+
+    @Test
     fun repeatedTouchOnSameParamDoesNotDuplicateNotes() {
         val s0 = ContinuousHostMachine.start(baseline, IntentSpec(), nowMs = 0L)
         val s1 = ContinuousHostMachine.onUserManualTouch(s0, setOf(HostParam.ISO))
