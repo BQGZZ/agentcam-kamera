@@ -6,6 +6,8 @@ import fam.agentcam.kamera.core.color.ColorRecipe
 import fam.agentcam.kamera.core.settings.HardwareProfile
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * L1 Declarative Plugin Pack (.agentcam.zip or standalone .json recipe).
@@ -25,6 +27,22 @@ data class ParsedPluginPack(
     val recipes: List<ColorRecipe>,
     val hardwareProfiles: List<HardwareProfile>,
     val cubeLutFiles: Map<String, ByteArray>,
+)
+
+
+/**
+ * Declarative input for [PluginPackParser.exportPluginPackZip] (symmetric with parseZipStream).
+ *
+ * cubeLutsByBaseId maps a recipe's baseLutId to raw .cube file bytes to embed into the pack.
+ * Embedded cubes are named luts/<stem>.cube so LutManager.importCustomCube yields ID "custom_<stem>";
+ * recipes referencing an embedded baseLutId are rebound to that exact imported ID on export.
+ * Base LUT IDs omitted from cubeLutsByBaseId keep their original IDs (e.g. built-in LUTs on receiver).
+ */
+data class PluginPackExportInput(
+    val manifest: PluginPackManifest,
+    val recipes: List<ColorRecipe>,
+    val hardwareProfiles: List<HardwareProfile> = emptyList(),
+    val cubeLutsByBaseId: Map<String, ByteArray> = emptyMap(),
 )
 
 object PluginPackParser {
@@ -104,6 +122,139 @@ object PluginPackParser {
             hardwareProfiles = profiles.distinctBy { it.id },
             cubeLutFiles = cubes,
         )
+    }
+
+    /**
+     * Exports an L1 declarative .agentcam.zip byte array readable by [parseZipStream].
+     *
+     * - Mirrors parser limits (entry count, per-entry size, total size, safe entry names) at write time.
+     * - Rebinds embedded LUT IDs to exactly what LutManager.importCustomCube produces on import,
+     *   preventing silent loss of recipe base LUTs on the receiving device.
+     * - Preserves caller recipe order (importer selects pack.recipes.firstOrNull()) and fixed ZipEntry time.
+     */
+    fun exportPluginPackZip(input: PluginPackExportInput): ByteArray {
+        val recipesDistinct = input.recipes.distinctBy { it.id }
+        val profilesDistinct = input.hardwareProfiles.distinctBy { it.id }
+
+        for (r in recipesDistinct) {
+            require(r.id.isNotBlank()) { "Recipe id must not be blank" }
+            require(r.baseLutId == null || r.baseLutId.isNotBlank()) { "Recipe baseLutId must not be blank string" }
+        }
+
+        val cleanManifest = input.manifest.copy(
+            schemaVersion = 1,
+            packId = input.manifest.packId.trim(),
+            title = input.manifest.title.trim(),
+            author = input.manifest.author.trim(),
+            license = input.manifest.license.trim().ifEmpty { "Apache-2.0" },
+        )
+
+        // 1. Compute canonical .cube entry names and rebound IDs with a fixed-point stem rule.
+        val cubeEntries = LinkedHashMap<String, ByteArray>()
+        val reboundLutIdByBase = HashMap<String, String>()
+        var cubeIndex = 0
+        for ((baseIdRaw, bytes) in input.cubeLutsByBaseId) {
+            val baseId = baseIdRaw.trim()
+            require(baseId.isNotEmpty()) { "cubeLutsByBaseId contains blank base LUT ID" }
+            require(bytes.isNotEmpty()) { "Embedded .cube bytes must not be empty for $baseId" }
+            require(bytes.size <= MAX_ENTRY_BYTES) { "Embedded .cube exceeds max entry size ($MAX_ENTRY_BYTES bytes) for $baseId" }
+
+            val stem = canonicalLutCubeStem(baseId, fallbackStem = "pack_lut_$cubeIndex")
+            cubeIndex++
+            val entryPath = "luts/$stem.cube"
+            require(!cubeEntries.containsKey(entryPath)) {
+                "Base LUT ID collision after filename sanitization on '$entryPath'; export colliding custom LUTs separately"
+            }
+            val importedLutId = "custom_$stem"
+            cubeEntries[entryPath] = bytes
+            reboundLutIdByBase[baseId] = importedLutId
+        }
+
+        // 2. Build ordered entry list: manifest -> recipes -> profiles -> cubes.
+        val orderedEntries = LinkedHashMap<String, ByteArray>()
+        orderedEntries["manifest.json"] = gson.toJson(cleanManifest).toByteArray(Charsets.UTF_8)
+
+        val usedSlugs = HashSet<String>()
+        for (r in recipesDistinct) {
+            val slug = uniqueSlug(sanitizeSlug(r.id, "recipe"), usedSlugs)
+            usedSlugs.add(slug)
+            val baseToWrite = if (r.baseLutId != null) (reboundLutIdByBase[r.baseLutId] ?: r.baseLutId) else null
+            val outRecipe = if (baseToWrite != r.baseLutId) r.copy(baseLutId = baseToWrite) else r
+            orderedEntries["recipes/$slug.recipe.json"] = outRecipe.toJson().toByteArray(Charsets.UTF_8)
+        }
+
+        val usedProfileSlugs = HashSet<String>()
+        for (p in profilesDistinct) {
+            require(p.id.isNotBlank()) { "HardwareProfile id must not be blank" }
+            val slug = uniqueSlug(sanitizeSlug(p.id, "profile"), usedProfileSlugs)
+            usedProfileSlugs.add(slug)
+            orderedEntries["profiles/$slug.profile.json"] = HardwareProfile.toJson(p).toByteArray(Charsets.UTF_8)
+        }
+
+        for ((path, bytes) in cubeEntries) {
+            orderedEntries[path] = bytes
+        }
+
+        // 3. Enforce parser safety ceilings on export too.
+        require(orderedEntries.size <= MAX_ENTRY_COUNT) {
+            "Export entry count ${orderedEntries.size} exceeds parser limit ($MAX_ENTRY_COUNT)"
+        }
+        var totalBytes = 0L
+        for ((path, bytes) in orderedEntries) {
+            require(isSafeZipEntryName(path)) { "Unsafe export zip entry path: $path" }
+            require(bytes.size <= MAX_ENTRY_BYTES) { "Export entry '$path' exceeds max entry size ($MAX_ENTRY_BYTES bytes)" }
+            totalBytes += bytes.size.toLong()
+            require(totalBytes <= MAX_TOTAL_BYTES) { "Export total uncompressed size exceeds limit ($MAX_TOTAL_BYTES bytes)" }
+        }
+
+        // 4. Deterministic zip container.
+        val baos = java.io.ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            for ((path, bytes) in orderedEntries) {
+                val entry = ZipEntry(path)
+                entry.time = 0L
+                zos.putNextEntry(entry)
+                zos.write(bytes)
+                zos.closeEntry()
+            }
+        }
+        return baos.toByteArray()
+    }
+
+    /**
+     * Produces a stem that is an exact fixed point under LutManager.importCustomCube's stem rule:
+     *   raw.replace(Regex("[^a-zA-Z0-9_\\-\\u4e00-\\u9fa5]+"), "_").trim('_').take(48)
+     * and contains no '.' or leading/trailing '_'. Thus stripping custom_ prefix, sanitizing,
+     * and prepending custom_ after import round-trips to the exact same lutId.
+     */
+    fun canonicalLutCubeStem(baseLutId: String, fallbackStem: String = "pack_lut"): String {
+        val raw = if (baseLutId.startsWith("custom_")) baseLutId.removePrefix("custom_") else baseLutId
+        val cleaned = sanitizeLutStemRaw(raw)
+        return if (cleaned.isNotEmpty()) cleaned else sanitizeLutStemRaw(fallbackStem).ifEmpty { "pack_lut" }
+    }
+
+    private fun sanitizeLutStemRaw(rawStem: String): String =
+        rawStem.replace(Regex("[^a-zA-Z0-9_\\-\\u4e00-\\u9fa5]+"), "_")
+            .trim('_')
+            .take(48)
+            .trim('_')
+
+    private fun sanitizeSlug(raw: String, fallback: String): String {
+        val s = raw.replace(Regex("[^a-zA-Z0-9_\\-\\u4e00-\\u9fa5]+"), "_")
+            .trim('_')
+            .take(48)
+            .trim('_')
+        return s.ifEmpty { fallback }
+    }
+
+    private fun uniqueSlug(baseSlug: String, used: Set<String>): String {
+        if (baseSlug !in used) return baseSlug
+        var n = 2
+        while (true) {
+            val candidate = "${baseSlug.take(44)}_$n"
+            if (candidate !in used) return candidate
+            n++
+        }
     }
 
     private fun readBounded(stream: InputStream, maxBytes: Int): ByteArray {
