@@ -222,7 +222,7 @@ fun CameraScreen(
         macroSession = MacroCapturePolicy.reconcileMacroSession(
             current = macroSession,
             isFrontCamera = uiState.readout.isFrontCamera,
-            macroShortcutVisible = macroShortcutVisible,
+            macroShortcutAvailable = macroShortcutVisible,
         )
     }
 
@@ -350,7 +350,7 @@ fun CameraScreen(
         // === LAYER 2: DECOUPLED COMPOSE UI SHELL ===
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .alpha(uiAlpha),
