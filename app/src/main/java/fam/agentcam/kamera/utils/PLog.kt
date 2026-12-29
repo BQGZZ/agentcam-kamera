@@ -141,7 +141,8 @@ object PLog {
      */
     fun getFormattedLogs(context: Context): String {
         val entries = getAllLogs()
-        if (entries.isEmpty()) {
+        val probeSection = DiagnosticProbeArchive.formatExportSection()
+        if (entries.isEmpty() && probeSection.isEmpty()) {
             return "暂无日志记录"
         }
 
@@ -164,8 +165,16 @@ object PLog {
             appendLine("=".repeat(50))
             appendLine()
 
-            entries.forEach { entry ->
-                appendLine(entry.getFormattedLog())
+            if (entries.isEmpty()) {
+                appendLine("（实时日志队列为空或已清空，以下保留持久探针快照）")
+            } else {
+                entries.forEach { entry ->
+                    appendLine(entry.getFormattedLog())
+                }
+            }
+            if (probeSection.isNotEmpty()) {
+                appendLine()
+                append(probeSection)
             }
         }
     }
