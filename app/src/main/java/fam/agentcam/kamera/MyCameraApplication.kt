@@ -8,6 +8,7 @@ import fam.agentcam.kamera.core.capture.CaptureRecoveryWorker
 import fam.agentcam.kamera.core.capture.ScopedMediaCaptureStore
 import fam.agentcam.kamera.core.settings.OfflineGate
 import fam.agentcam.kamera.ml.SharedDepthEstimator
+import fam.agentcam.kamera.raw.NativeColorBaker
 import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
 import fam.agentcam.kamera.utils.AppLocaleLock
@@ -44,6 +45,7 @@ class MyCameraApplication : Application() {
         OfflineGate.setByokEnabled(false)
         OfflineGate.setModelDownloadAllowed(false)
         RawColorCalibrationPolicy.mode = RawColorCalibrationMode.DEFAULT
+        NativeColorBaker.install()
         CaptureRecoveryWorker.enqueue(this)
         ReadOnlyHardwareDiagnostics.probeAllCameraMetadataAsync(this)
         val appLocaleSummary =

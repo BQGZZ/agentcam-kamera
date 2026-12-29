@@ -94,6 +94,25 @@ class TrilinearLutTable(
 object LiveColorPipelineProcessor {
 
     /**
+     * Optional native fast-path hook installed by `:app` (`NativeColorBaker.install()`).
+     * Returns a newly baked ARGB_8888 Bitmap, or `null` to fall back to the Kotlin implementation.
+     */
+    @Volatile
+    var nativeBaker: ((Bitmap, TrilinearLutTable?, LiveColorPipelineState) -> Bitmap?)? = null
+
+    /**
+     * Runs [nativeAttempt] guarded against any failure/null return and falls back cleanly
+     * to [kotlinFallback]. Extracted for pure-JVM unit testing without Robolectric.
+     */
+    internal fun <T> executeWithNativeFallback(
+        nativeAttempt: () -> T?,
+        kotlinFallback: () -> T,
+    ): T {
+        val nativeResult = runCatching { nativeAttempt() }.getOrNull()
+        return nativeResult ?: kotlinFallback()
+    }
+
+    /**
      * Bakes [state] (optional 3D LUT + optional ColorRecipe + intensity + weird-light attenuation)
      * into an ARGB_8888 bitmap in sRGB space. Returns a new bitmap so callers can safely keep the source.
      */
@@ -101,28 +120,50 @@ object LiveColorPipelineProcessor {
         source: Bitmap,
         lutTable: TrilinearLutTable?,
         state: LiveColorPipelineState,
+    ): Bitmap = executeWithNativeFallback(
+        nativeAttempt = { nativeBaker?.invoke(source, lutTable, state) },
+        kotlinFallback = { bakeBitmapKotlin(source, lutTable, state) },
+    )
+
+    private fun bakeBitmapKotlin(
+        source: Bitmap,
+        lutTable: TrilinearLutTable?,
+        state: LiveColorPipelineState,
     ): Bitmap {
         val w = source.width
         val h = source.height
         val outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        if (state.isNoOpForBake && lutTable == null) {
-            val pixels = IntArray(w * h)
-            source.getPixels(pixels, 0, w, 0, 0, w, h)
-            outBitmap.setPixels(pixels, 0, w, 0, 0, w, h)
-            return outBitmap
-        }
-
         val pixels = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (!state.isNoOpForBake || lutTable != null) {
+            bakeArgbPixels(pixels, w, h, lutTable, state)
+        }
+        outBitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        return outBitmap
+    }
+
+    /**
+     * Pure-JVM ARGB_8888 in-place reference baker matching the GLES preview and native C++17 core.
+     */
+    internal fun bakeArgbPixels(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        lutTable: TrilinearLutTable?,
+        state: LiveColorPipelineState,
+    ) {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return
+        if (state.isNoOpForBake && lutTable == null) return
+
         val mix = state.effectiveMix()
         val recipe = state.recipe?.takeIf { !it.isIdentity() }
         val grainStrength = (recipe?.grain ?: 0f) * mix
         val tmp = FloatArray(3)
         val inv255 = 1f / 255f
 
-        for (y in 0 until h) {
-            val rowOff = y * w
-            for (x in 0 until w) {
+        for (y in 0 until height) {
+            val rowOff = y * width
+            for (x in 0 until width) {
                 val px = pixels[rowOff + x]
                 val a = px and (0xFF shl 24)
                 val r0 = ((px ushr 16) and 0xFF) * inv255
@@ -162,8 +203,6 @@ object LiveColorPipelineProcessor {
                 pixels[rowOff + x] = a or (ri shl 16) or (gi shl 8) or bi
             }
         }
-        outBitmap.setPixels(pixels, 0, w, 0, 0, w, h)
-        return outBitmap
     }
 
     /**
