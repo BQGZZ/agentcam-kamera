@@ -156,6 +156,7 @@ object UnifiedZoomCoordinator {
         cameras: List<CameraInfo>,
         currentCamera: CameraInfo?,
         preferSingleLogicalSession: Boolean,
+        bypassHysteresis: Boolean = false,
     ): UnifiedZoomResolution? {
         val rear = rearPhysicalCameras(cameras)
         val main = mainRearCamera(cameras) ?: currentCamera ?: return null
@@ -183,6 +184,7 @@ object UnifiedZoomCoordinator {
             unifiedZoom = clampedUnified,
             rearCameras = rear,
             currentCamera = currentCamera,
+            bypassHysteresis = bypassHysteresis,
         ) ?: main
 
         val localZoom = (clampedUnified / chosen.intrinsicZoomRatio.coerceAtLeast(0.1f))
@@ -205,6 +207,7 @@ object UnifiedZoomCoordinator {
         unifiedZoom: Float,
         rearCameras: List<CameraInfo>,
         currentCamera: CameraInfo?,
+        bypassHysteresis: Boolean = false,
     ): CameraInfo? {
         if (rearCameras.isEmpty()) return currentCamera
         val eligible = rearCameras.filter { !it.isVirtualIszLens }.sortedBy { it.intrinsicZoomRatio }
@@ -219,14 +222,17 @@ object UnifiedZoomCoordinator {
             }
         }
 
-        // Apply hysteresis if we are already on an adjacent lens and only barely crossed the threshold.
-        val current = currentCamera?.takeIf { cur -> eligible.any { it.cameraId == cur.cameraId } }
-        if (current != null && current.cameraId != ideal.cameraId) {
-            val boundary = maxOf(current.intrinsicZoomRatio, ideal.intrinsicZoomRatio)
-            val currentCanCover = unifiedZoom >= current.intrinsicZoomRatio * current.minZoom &&
-                unifiedZoom <= current.intrinsicZoomRatio * current.maxZoom
-            if (currentCanCover && abs(unifiedZoom - boundary) < HYSTERESIS_BAND) {
-                return current
+        // Apply hysteresis only during continuous pinch gestures; explicit focal anchor taps and
+        // macro exits (bypassHysteresis=true) must always land directly on the target optical lens.
+        if (!bypassHysteresis) {
+            val current = currentCamera?.takeIf { cur -> eligible.any { it.cameraId == cur.cameraId } }
+            if (current != null && current.cameraId != ideal.cameraId) {
+                val boundary = maxOf(current.intrinsicZoomRatio, ideal.intrinsicZoomRatio)
+                val currentCanCover = unifiedZoom >= current.intrinsicZoomRatio * current.minZoom &&
+                    unifiedZoom <= current.intrinsicZoomRatio * current.maxZoom
+                if (currentCanCover && abs(unifiedZoom - boundary) < HYSTERESIS_BAND) {
+                    return current
+                }
             }
         }
         return ideal
