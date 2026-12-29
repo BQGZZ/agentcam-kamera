@@ -99,8 +99,8 @@ fun HardwareProfileBar(
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(start = 2.dp, end = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         items(profiles, key = { it.id }) { profile ->
             val selected = profile.id == activeProfileId
@@ -130,7 +130,7 @@ fun HardwareProfileBar(
                     color = if (selected) Color.Black else Color.White.copy(alpha = 0.92f),
                     fontSize = 11.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
         }

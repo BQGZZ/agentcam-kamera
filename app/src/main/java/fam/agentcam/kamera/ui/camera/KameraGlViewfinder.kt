@@ -230,8 +230,8 @@ class KameraGlRenderer(
                     float gx = -tl - 2.0 * l - bl + tr + 2.0 * r + br;
                     float gy = -tl - 2.0 * t - tr + bl + 2.0 * b + br;
                     float edge = sqrt(gx * gx + gy * gy);
-                    if (edge > 0.32) {
-                        color = mix(color, vec3(1.0, 0.82, 0.18), clamp((edge - 0.32) * 2.4, 0.0, 0.92));
+                    if (edge > 0.62) {
+                        color = mix(color, vec3(1.0, 0.82, 0.18), clamp((edge - 0.62) * 1.8, 0.0, 0.85));
                     }
                 }
 

@@ -1416,6 +1416,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             cameras = state.availableCameras,
             currentCamera = active,
             preferSingleLogicalSession = !settings.value.saveDng,
+            bypassHysteresis = immediateSwitch,
         ) ?: return
 
         val eqMm = UnifiedZoomCoordinator.computeEquivalentFocalMm(
