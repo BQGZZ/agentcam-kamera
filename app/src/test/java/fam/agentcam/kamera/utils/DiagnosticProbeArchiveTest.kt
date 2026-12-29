@@ -146,6 +146,6 @@ class DiagnosticProbeArchiveTest {
         val exported = queueText + "\n\n" + DiagnosticProbeArchive.formatExportSection()
         assertTrue(exported.contains("I/AppLocale: lockedTag=zh-CN"))
         assertTrue(exported.contains("I/LensProbe: {\"minFocusDiopters\":40.0}"))
-        assertTrue(exported.contains("I/ApertureProbe: {\"candidates\":[\"z\"]}") )
+        assertTrue(exported.contains("I/ApertureProbe: {\"candidates\":[\"z\"]}"))
     }
 }
