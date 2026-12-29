@@ -59,56 +59,69 @@ internal object FlightRecorder {
     val isEnabled: Boolean
         get() = BuildConfig.DEBUG
 
+    /** Inline Throwable guard: zero lambda allocation and never lets telemetry escape into app flows. */
+    private inline fun guardTelemetry(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Throwable) {
+            // Telemetry must never disrupt app execution.
+        }
+    }
+
     fun init(context: Context) {
         if (!isEnabled) return
-        if (!initialized.compareAndSet(false, true)) return
-        val app = context.applicationContext ?: context
-        appContext = app
+        guardTelemetry {
+            if (!initialized.compareAndSet(false, true)) return
+            val app = context.applicationContext ?: context
+            appContext = app
 
-        bgExecutor.execute {
-            runCatching {
-                val hasBundledDepth = runCatching {
-                    app.assets.list("ml_models/depth")?.any { it.endsWith(".tflite") } == true
-                }.getOrDefault(false)
-                val totalMemMb = runCatching {
-                    val am = app.getSystemService(ActivityManager::class.java)
-                    if (am != null) {
-                        val mi = ActivityManager.MemoryInfo()
-                        am.getMemoryInfo(mi)
-                        mi.totalMem / (1024L * 1024L)
+            bgExecutor.execute {
+                runCatching {
+                    val hasBundledDepth = runCatching {
+                        app.assets.list("ml_models/depth")?.any { it.endsWith(".tflite") } == true
+                    }.getOrDefault(false)
+                    val totalMemMb = runCatching {
+                        val am = app.getSystemService(ActivityManager::class.java)
+                        if (am != null) {
+                            val mi = ActivityManager.MemoryInfo()
+                            am.getMemoryInfo(mi)
+                            mi.totalMem / (1024L * 1024L)
+                        } else null
+                    }.getOrNull()
+                    val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Build.SOC_MODEL.takeIf { it.isNotBlank() && it != Build.UNKNOWN }
                     } else null
-                }.getOrNull()
-                val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Build.SOC_MODEL.takeIf { it.isNotBlank() && it != Build.UNKNOWN }
-                } else null
 
-                core.setSessionMeta(
-                    SessionMeta(
-                        sessionId = UUID.randomUUID().toString().take(8),
-                        appVersion = BuildConfig.VERSION_NAME,
-                        versionCode = BuildConfig.VERSION_CODE,
-                        buildType = BuildConfig.BUILD_TYPE,
-                        deviceManufacturer = Build.MANUFACTURER.orEmpty(),
-                        deviceModel = Build.MODEL.orEmpty(),
-                        socModel = soc,
-                        androidRelease = Build.VERSION.RELEASE.orEmpty(),
-                        sdkInt = Build.VERSION.SDK_INT,
-                        cpuCores = Runtime.getRuntime().availableProcessors(),
-                        totalMemMb = totalMemMb,
-                        hasBundledDepthModel = hasBundledDepth,
-                        processStartElapsedMs = Process.getStartElapsedRealtime(),
-                    ),
-                )
-                loadPreviousCrashBlackbox(app)
+                    core.setSessionMeta(
+                        SessionMeta(
+                            sessionId = UUID.randomUUID().toString().take(8),
+                            appVersion = BuildConfig.VERSION_NAME,
+                            versionCode = BuildConfig.VERSION_CODE,
+                            buildType = BuildConfig.BUILD_TYPE,
+                            deviceManufacturer = Build.MANUFACTURER.orEmpty(),
+                            deviceModel = Build.MODEL.orEmpty(),
+                            socModel = soc,
+                            androidRelease = Build.VERSION.RELEASE.orEmpty(),
+                            sdkInt = Build.VERSION.SDK_INT,
+                            cpuCores = Runtime.getRuntime().availableProcessors(),
+                            totalMemMb = totalMemMb,
+                            hasBundledDepthModel = hasBundledDepth,
+                            processStartElapsedMs = Process.getStartElapsedRealtime(),
+                        ),
+                    )
+                    loadPreviousCrashBlackbox(app)
+                }
             }
-        }
 
-        installCrashHandler(app)
+            installCrashHandler(app)
+        }
     }
 
     fun recordStartupSpan(stage: String, sinceProcessStartMs: Long, durationMs: Long? = null, detail: String? = null) {
         if (!isEnabled) return
-        core.recordStartupSpan(stage, sinceProcessStartMs, durationMs, detail)
+        guardTelemetry {
+            core.recordStartupSpan(stage, sinceProcessStartMs, durationMs, detail)
+        }
     }
 
     fun recordUiAction(
@@ -121,40 +134,52 @@ internal object FlightRecorder {
         coalesceWindowMs: Long = 0L,
     ) {
         if (!isEnabled) return
-        core.recordUiAction(
-            action = action,
-            mode = mode,
-            cameraId = cameraId,
-            fromValue = fromValue,
-            toValue = toValue,
-            detail = detail,
-            coalesceWindowMs = coalesceWindowMs,
-        )
+        guardTelemetry {
+            core.recordUiAction(
+                action = action,
+                mode = mode,
+                cameraId = cameraId,
+                fromValue = fromValue,
+                toValue = toValue,
+                detail = detail,
+                coalesceWindowMs = coalesceWindowMs,
+            )
+        }
     }
 
     fun onCameraOpenStarted(targetCameraId: String, openCameraId: String, trigger: String = "open") {
         if (!isEnabled) return
-        core.onCameraOpenStarted(targetCameraId, openCameraId, trigger)
+        guardTelemetry {
+            core.onCameraOpenStarted(targetCameraId, openCameraId, trigger)
+        }
     }
 
     fun onCameraFirstFrame(cameraId: String?) {
         if (!isEnabled) return
-        core.onCameraFirstFrame(cameraId)
+        guardTelemetry {
+            core.onCameraFirstFrame(cameraId)
+        }
     }
 
     fun onCameraError(cameraId: String, errorCode: Int, message: String) {
         if (!isEnabled) return
-        core.onCameraOpenFailed(cameraId, errorCode, message)
+        guardTelemetry {
+            core.onCameraOpenFailed(cameraId, errorCode, message)
+        }
     }
 
     fun onFocusTap(cameraId: String?, normX: Float, normY: Float) {
         if (!isEnabled) return
-        core.onFocusTap(cameraId, normX, normY)
+        guardTelemetry {
+            core.onFocusTap(cameraId, normX, normY)
+        }
     }
 
     fun onFocusResult(outcome: String, focusDistanceDiopters: Float?) {
         if (!isEnabled) return
-        core.onFocusResult(outcome, focusDistanceDiopters)
+        guardTelemetry {
+            core.onFocusResult(outcome, focusDistanceDiopters)
+        }
     }
 
     fun onShutterTap(
@@ -165,24 +190,30 @@ internal object FlightRecorder {
         minShutterFloorNs: Long,
     ) {
         if (!isEnabled) return
-        core.onShutterTap(
-            mode = mode,
-            saveDng = saveDng,
-            activeLookId = activeLookId,
-            zoomRatio = zoomRatio,
-            minShutterFloorNs = minShutterFloorNs,
-            vitalsBefore = sampleVitalsQuick(),
-        )
+        guardTelemetry {
+            core.onShutterTap(
+                mode = mode,
+                saveDng = saveDng,
+                activeLookId = activeLookId,
+                zoomRatio = zoomRatio,
+                minShutterFloorNs = minShutterFloorNs,
+                vitalsBefore = sampleVitalsQuick(),
+            )
+        }
     }
 
     fun onCaptureAccepted(shotId: Long) {
         if (!isEnabled) return
-        core.onCaptureAccepted(shotId)
+        guardTelemetry {
+            core.onCaptureAccepted(shotId)
+        }
     }
 
     fun onHwCaptureStarted(shotId: Long) {
         if (!isEnabled) return
-        core.onHwCaptureStarted(shotId)
+        guardTelemetry {
+            core.onHwCaptureStarted(shotId)
+        }
     }
 
     fun onStillCaptureResult(
@@ -193,7 +224,7 @@ internal object FlightRecorder {
         shotState: CameraState,
     ) {
         if (!isEnabled) return
-        runCatching {
+        guardTelemetry {
             val physId = runCatching {
                 result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)
             }.getOrNull()
@@ -233,7 +264,9 @@ internal object FlightRecorder {
 
     fun onShotDelivered(shotId: Long, isZslHit: Boolean, frameCount: Int) {
         if (!isEnabled) return
-        core.onShotDelivered(shotId, isZslHit, frameCount)
+        guardTelemetry {
+            core.onShotDelivered(shotId, isZslHit, frameCount)
+        }
     }
 
     fun onShotPipelineCompleted(
@@ -255,69 +288,79 @@ internal object FlightRecorder {
         errorClass: String? = null,
     ) {
         if (!isEnabled) return
-        core.onShotPipelineCompleted(
-            shotId = shotId,
-            outcome = outcome,
-            extraBurstFrames = extraBurstFrames,
-            tStagingMs = tStagingMs,
-            tDngPublishMs = tDngPublishMs,
-            tDevelopMs = tDevelopMs,
-            tQualityScoreMs = tQualityScoreMs,
-            tBakeMs = tBakeMs,
-            tJpgPublishMs = tJpgPublishMs,
-            tFinalizeMs = tFinalizeMs,
-            needsBake = needsBake,
-            outputWidth = outputWidth,
-            outputHeight = outputHeight,
-            jpgBytes = jpgBytes,
-            dngBytes = dngBytes,
-            vitalsAfter = sampleVitalsFull(),
-            errorClass = errorClass,
-        )
+        guardTelemetry {
+            core.onShotPipelineCompleted(
+                shotId = shotId,
+                outcome = outcome,
+                extraBurstFrames = extraBurstFrames,
+                tStagingMs = tStagingMs,
+                tDngPublishMs = tDngPublishMs,
+                tDevelopMs = tDevelopMs,
+                tQualityScoreMs = tQualityScoreMs,
+                tBakeMs = tBakeMs,
+                tJpgPublishMs = tJpgPublishMs,
+                tFinalizeMs = tFinalizeMs,
+                needsBake = needsBake,
+                outputWidth = outputWidth,
+                outputHeight = outputHeight,
+                jpgBytes = jpgBytes,
+                dngBytes = dngBytes,
+                vitalsAfter = sampleVitalsFull(),
+                errorClass = errorClass,
+            )
+        }
     }
 
     fun onCaptureFailed(shotId: Long, reason: String) {
         if (!isEnabled) return
-        core.onCaptureFailed(shotId, reason, sampleVitalsQuick())
+        guardTelemetry {
+            core.onCaptureFailed(shotId, reason, sampleVitalsQuick())
+        }
     }
 
     fun onCaptureTimeout(stage: String, timeoutMs: Long) {
         if (!isEnabled) return
-        core.onCaptureTimeout(stage, timeoutMs, sampleVitalsQuick())
-    }
-
-    /** Called on GL thread — strictly zero allocations and zero Binder IPC. */
-    fun recordGlFrame(frameStartNs: Long, drawDurationNs: Long) {
-        if (!isEnabled) return
-        if (core.recordGlFrame(frameStartNs, drawDurationNs)) {
-            scheduleAsyncPerfFlush()
+        guardTelemetry {
+            core.onCaptureTimeout(stage, timeoutMs, sampleVitalsQuick())
         }
     }
 
-    /** Called on Camera2 callback thread — strictly zero allocations and zero Binder IPC. */
+    /** Called on GL thread — zero lambda allocation, zero Binder IPC, Throwable-isolated. */
+    fun recordGlFrame(frameStartNs: Long, drawDurationNs: Long) {
+        if (!isEnabled) return
+        guardTelemetry {
+            if (core.recordGlFrame(frameStartNs, drawDurationNs)) {
+                scheduleAsyncPerfFlush()
+            }
+        }
+    }
+
+    /** Called on Camera2 callback thread — zero lambda allocation, zero Binder IPC, Throwable-isolated. */
     fun recordCamHalFrame(frameTimestampNs: Long, cameraId: String?) {
         if (!isEnabled) return
-        if (core.recordCamHalFrame(frameTimestampNs, cameraId)) {
-            scheduleAsyncPerfFlush()
+        guardTelemetry {
+            if (core.recordCamHalFrame(frameTimestampNs, cameraId)) {
+                scheduleAsyncPerfFlush()
+            }
         }
     }
 
     fun recordGlError(glErrorCode: Int) {
         if (!isEnabled) return
-        core.recordGlError(glErrorCode)
+        guardTelemetry {
+            core.recordGlError(glErrorCode)
+        }
     }
 
-    /** Called on lifecycle pause so background time never inflates frame intervals on resume. */
+    /**
+     * Called on lifecycle pause (main thread, before GLSurfaceView.onPause).
+     * Synchronous pure-memory reset: no async executor race with resumed frames and no cross-pause
+     * duration window on resume. Throws nothing.
+     */
     fun onViewfinderPaused() {
         if (!isEnabled) return
-        bgExecutor.execute {
-            runCatching {
-                core.flushPerfWindow(
-                    vitals = sampleVitalsFull(),
-                    resetInterFrameBaselines = true,
-                    minFramesToEmit = 1,
-                )
-            }
+        guardTelemetry {
+            core.onPerfPause()
         }
     }
 

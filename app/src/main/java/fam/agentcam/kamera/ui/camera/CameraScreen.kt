@@ -256,13 +256,15 @@ fun CameraScreen(
                                 cameraState.getPreviewAspectRatio(),
                             )
                             val (nx, ny) = ViewfinderAspectFit.toNormalizedInBox(offset.x, offset.y, box)
-                            FlightRecorder.onFocusTap(cameraState.currentCameraId, nx, ny)
-                            FlightRecorder.recordUiAction(
-                                action = "tap_focus",
-                                mode = uiState.mode.name,
-                                cameraId = cameraState.currentCameraId,
-                                toValue = "${"%.2f".format(nx)},${"%.2f".format(ny)}",
-                            )
+                            if (FlightRecorder.isEnabled) {
+                                FlightRecorder.onFocusTap(cameraState.currentCameraId, nx, ny)
+                                FlightRecorder.recordUiAction(
+                                    action = "tap_focus",
+                                    mode = uiState.mode.name,
+                                    cameraId = cameraState.currentCameraId,
+                                    toValue = "${"%.2f".format(nx)},${"%.2f".format(ny)}",
+                                )
+                            }
                             viewModel.hardwareGateway.focusOnNormalizedPoint(nx, ny)
                         }
                     }
@@ -570,14 +572,16 @@ fun CameraScreen(
                                                 .filter { it.isOpticalNative }
                                                 .map { it.unifiedZoom }
                                             val exitZoom = MacroCapturePolicy.selectMacroExitZoom(opticalZooms)
-                                            FlightRecorder.recordUiAction(
-                                                action = "macro_toggle",
-                                                mode = uiState.mode.name,
-                                                cameraId = cameraState.currentCameraId,
-                                                fromValue = "on",
-                                                toValue = "off",
-                                                detail = "exitZoom=${exitZoom ?: -1f}",
-                                            )
+                                            if (FlightRecorder.isEnabled) {
+                                                FlightRecorder.recordUiAction(
+                                                    action = "macro_toggle",
+                                                    mode = uiState.mode.name,
+                                                    cameraId = cameraState.currentCameraId,
+                                                    fromValue = "on",
+                                                    toValue = "off",
+                                                    detail = "exitZoom=${exitZoom ?: -1f}",
+                                                )
+                                            }
                                             if (exitZoom != null) {
                                                 viewModel.setUnifiedZoom(exitZoom, immediateSwitch = true)
                                             }
@@ -587,14 +591,16 @@ fun CameraScreen(
                                                 isFrontCamera = uiState.readout.isFrontCamera,
                                                 macroShortcutAvailable = macroShortcutVisible,
                                             )
-                                            FlightRecorder.recordUiAction(
-                                                action = "macro_toggle",
-                                                mode = uiState.mode.name,
-                                                cameraId = cameraState.currentCameraId,
-                                                fromValue = "off",
-                                                toValue = "on",
-                                                detail = "targetCam=${macroTarget.cameraId} z=${macroTarget.unifiedZoom}",
-                                            )
+                                            if (FlightRecorder.isEnabled) {
+                                                FlightRecorder.recordUiAction(
+                                                    action = "macro_toggle",
+                                                    mode = uiState.mode.name,
+                                                    cameraId = cameraState.currentCameraId,
+                                                    fromValue = "off",
+                                                    toValue = "on",
+                                                    detail = "targetCam=${macroTarget.cameraId} z=${macroTarget.unifiedZoom}",
+                                                )
+                                            }
                                             viewModel.setManualAutoFocus()
                                             viewModel.setUnifiedZoom(macroTarget.unifiedZoom, immediateSwitch = true)
                                         }
@@ -616,14 +622,16 @@ fun CameraScreen(
                                     } else null,
                                     onClick = {
                                         macroSession = MacroCapturePolicy.exitMacroSession(macroSession)
-                                        FlightRecorder.recordUiAction(
-                                            action = "zoom_anchor_tap",
-                                            mode = uiState.mode.name,
-                                            cameraId = cameraState.currentCameraId,
-                                            fromValue = "${"%.2f".format(uiState.unifiedZoomRatio)}",
-                                            toValue = "${"%.2f".format(anchor.unifiedZoom)}",
-                                            detail = anchor.label,
-                                        )
+                                        if (FlightRecorder.isEnabled) {
+                                            FlightRecorder.recordUiAction(
+                                                action = "zoom_anchor_tap",
+                                                mode = uiState.mode.name,
+                                                cameraId = cameraState.currentCameraId,
+                                                fromValue = "${"%.2f".format(uiState.unifiedZoomRatio)}",
+                                                toValue = "${"%.2f".format(anchor.unifiedZoom)}",
+                                                detail = anchor.label,
+                                            )
+                                        }
                                         viewModel.setUnifiedZoom(anchor.unifiedZoom, immediateSwitch = true)
                                     },
                                 )

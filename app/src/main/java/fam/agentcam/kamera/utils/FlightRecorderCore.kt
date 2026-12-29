@@ -2,6 +2,7 @@ package fam.agentcam.kamera.utils
 
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonParser
 import fam.agentcam.kamera.utils.FlightRecorderModels.AnomalyEvent
 import fam.agentcam.kamera.utils.FlightRecorderModels.AnomalySeverity
 import fam.agentcam.kamera.utils.FlightRecorderModels.CameraSwitchEvent
@@ -41,6 +42,7 @@ internal class FlightRecorderCore(
 
     private var sessionMeta: SessionMeta? = null
     private var previousCrashLines: List<String> = emptyList()
+    private var previousCrashDroppedLines: Int = 0
 
     private val startupSpans = ArrayDeque<StartupSpan>()
     private val uiActions = ArrayDeque<UiActionEvent>()
@@ -56,7 +58,10 @@ internal class FlightRecorderCore(
     private var pendingFocus: PendingFocus? = null
     private var pendingUnboundShot: MutableShotTrace? = null
     private val pendingShotsById = LinkedHashMap<Long, MutableShotTrace>()
+    private val terminalShotIds = LinkedHashSet<Long>()
     private var syntheticShotIdCounter: Long = -1L
+    private var lifecyclePaused: Boolean = false
+    private var lastRawCamHalCameraId: String? = null
 
     // Zero-allocation primitive accumulators for GL & Camera HAL frame timings
     private val glIntervals = PrimitiveTimingAccumulator(SAMPLE_CAPACITY)
@@ -80,14 +85,28 @@ internal class FlightRecorderCore(
 
     fun attachPreviousCrashDump(lines: List<String>) {
         if (lines.isEmpty()) return
-        val cleaned = lines.asSequence()
-            .map { sanitizeSingleLine(it, MAX_CRASH_LINE_CHARS) }
-            .filter { it.isNotEmpty() }
-            .take(MAX_PREVIOUS_CRASH_LINES)
-            .toList()
-        if (cleaned.isEmpty()) return
+        val cleaned = ArrayList<String>()
+        var dropped = 0
+        for (raw in lines) {
+            if (cleaned.size >= MAX_PREVIOUS_CRASH_LINES) {
+                dropped++
+                continue
+            }
+            // Never truncate a JSON line into a half-JSON fragment: keep whole valid objects only.
+            if (raw.length > MAX_CRASH_LINE_CHARS || !raw.startsWith("{") || !raw.endsWith("}")) {
+                dropped++
+                continue
+            }
+            val validObject = runCatching { JsonParser.parseString(raw).isJsonObject }.getOrDefault(false)
+            if (!validObject) {
+                dropped++
+                continue
+            }
+            cleaned.add(raw)
+        }
         synchronized(lock) {
             previousCrashLines = cleaned
+            previousCrashDroppedLines = dropped
         }
     }
 
@@ -122,6 +141,9 @@ internal class FlightRecorderCore(
         val cleanDetail = detail?.let { sanitizeSingleLine(it, 128).ifEmpty { null } }
 
         synchronized(lock) {
+            if (cleanAction == "lens_handoff" || cleanAction == "mode_switch" || cleanAction == "switch_front_back") {
+                pendingFocus = null
+            }
             if (coalesceWindowMs > 0L && uiActions.isNotEmpty() && lastActionKey == cleanAction) {
                 val prev = uiActions.last()
                 if (tRel - prev.tRelMs <= coalesceWindowMs && prev.cameraId == cleanCam && prev.mode == cleanMode) {
@@ -176,6 +198,7 @@ internal class FlightRecorderCore(
             )
             // Reset inter-frame baselines so camera reopen latency is tracked as CameraSwitchEvent, not false jank.
             lastCamHalFrameNs = 0L
+            pendingFocus = null
         }
     }
 
@@ -259,7 +282,10 @@ internal class FlightRecorderCore(
         synchronized(lock) {
             val pending = pendingFocus ?: return
             pendingFocus = null
-            val latencyMs = (nowMs - pending.startedAtMs).coerceAtLeast(0L)
+            val focusAgeMs = nowMs - pending.startedAtMs
+            // Cancelled focus taps never produce FOCUSED_LOCKED/NOT_FOCUSED_LOCKED; drop stale pairs.
+            if (focusAgeMs < 0L || focusAgeMs > MAX_FOCUS_PAIR_VALID_MS) return
+            val latencyMs = focusAgeMs.coerceAtLeast(0L)
             appendBounded(
                 focusCycles,
                 FocusCycleEvent(
@@ -395,7 +421,13 @@ internal class FlightRecorderCore(
     ) {
         val nowMs = elapsedMsClock()
         synchronized(lock) {
-            val trace = pendingShotsById.remove(shotId) ?: MutableShotTrace(
+            if (shotId > 0L && shotId in terminalShotIds) return
+            val existingTrace = pendingShotsById.remove(shotId)
+            if (existingTrace != null && existingTrace.terminalRecorded) {
+                markTerminalShotLocked(shotId)
+                return
+            }
+            val trace = existingTrace ?: MutableShotTrace(
                 shotId = shotId,
                 tapAtMs = nowMs,
                 tTapRelMs = (nowMs - sessionStartMs).coerceAtLeast(0L),
@@ -447,8 +479,11 @@ internal class FlightRecorderCore(
                 javaHeapBeforeMb = round2(trace.vitalsBefore.javaHeapUsedMb),
                 javaHeapAfterMb = round2(vitalsAfter.javaHeapUsedMb),
                 hardwareDrift = trace.hardwareDrift,
+                timedOutStage = trace.timedOutStage,
             )
-            appendBounded(shots, record, MAX_SHOTS)
+            upsertTraceRecordLocked(trace, record)
+            trace.terminalRecorded = true
+            markTerminalShotLocked(shotId)
 
             if (cleanOutcome != "OK") {
                 addAnomalyLocked(
@@ -492,26 +527,64 @@ internal class FlightRecorderCore(
 
     fun onCaptureFailed(shotId: Long, reason: String, vitalsAfter: SystemVitalsSnapshot) {
         val nowMs = elapsedMsClock()
+        val cleanReason = sanitizeSingleLine(reason, 96).ifEmpty { "capture_failed" }
         synchronized(lock) {
-            val trace = pendingShotsById.remove(shotId) ?: pendingUnboundShot?.also { pendingUnboundShot = null }
-            val resolvedId = if (shotId > 0L) shotId else (trace?.shotId?.takeIf { it != 0L } ?: syntheticShotIdCounter--)
-            val totalMs = trace?.let { (nowMs - it.tapAtMs).coerceAtLeast(0L) } ?: 0L
-            val cleanReason = sanitizeSingleLine(reason, 96).ifEmpty { "capture_failed" }
+            // Idempotency: a shot with a non-timeout terminal record must never emit a second failure
+            // waterfall or anomaly, and must never touch an unrelated pendingUnboundShot.
+            if (shotId > 0L && shotId in terminalShotIds) return
+
+            var trace = if (shotId > 0L) pendingShotsById[shotId] else null
+            if (trace != null && trace.terminalRecorded) {
+                pendingShotsById.remove(shotId)
+                markTerminalShotLocked(shotId)
+                return
+            }
+
+            if (trace == null) {
+                val unbound = pendingUnboundShot
+                // Only claim unbound trace for a failure of that same not-yet-accepted shutter.
+                if (unbound != null && !unbound.terminalRecorded &&
+                    (shotId <= 0L || unbound.shotId == 0L || unbound.shotId == shotId)
+                ) {
+                    if (unbound.shotId == 0L && shotId > 0L) unbound.shotId = shotId
+                    trace = unbound
+                    pendingUnboundShot = null
+                }
+            }
+
+            val resolvedId = when {
+                shotId > 0L -> shotId
+                trace != null && trace.shotId != 0L -> trace.shotId
+                else -> syntheticShotIdCounter--
+            }
+            if (trace != null) pendingShotsById.remove(resolvedId)
+            val effectiveTrace = trace ?: MutableShotTrace(
+                shotId = resolvedId,
+                tapAtMs = nowMs,
+                tTapRelMs = (nowMs - sessionStartMs).coerceAtLeast(0L),
+                mode = "UNKNOWN",
+                saveDng = false,
+                activeLookId = null,
+                zoomRatio = null,
+                minShutterFloorNs = 0L,
+                vitalsBefore = SystemVitalsSnapshot(),
+            )
+            val totalMs = (nowMs - effectiveTrace.tapAtMs).coerceAtLeast(0L)
             val record = ShotWaterfallRecord(
                 shotId = resolvedId,
-                tTapRelMs = trace?.tTapRelMs ?: (nowMs - sessionStartMs).coerceAtLeast(0L),
-                mode = trace?.mode ?: "UNKNOWN",
-                saveDng = trace?.saveDng ?: false,
-                activeLookId = trace?.activeLookId,
-                zoomRatio = trace?.zoomRatio,
-                minShutterFloorNs = trace?.minShutterFloorNs ?: 0L,
-                isZslHit = trace?.isZslHit,
-                frameCount = trace?.frameCount ?: 0,
+                tTapRelMs = effectiveTrace.tTapRelMs,
+                mode = effectiveTrace.mode,
+                saveDng = effectiveTrace.saveDng,
+                activeLookId = effectiveTrace.activeLookId,
+                zoomRatio = effectiveTrace.zoomRatio,
+                minShutterFloorNs = effectiveTrace.minShutterFloorNs,
+                isZslHit = effectiveTrace.isZslHit,
+                frameCount = effectiveTrace.frameCount,
                 extraBurstFrames = 0,
-                tAcceptMs = trace?.tAcceptMs,
-                tHwStartMs = trace?.tHwStartMs,
-                tHwCompleteMs = trace?.tHwCompleteMs,
-                tDeliveredMs = trace?.tDeliveredMs,
+                tAcceptMs = effectiveTrace.tAcceptMs,
+                tHwStartMs = effectiveTrace.tHwStartMs,
+                tHwCompleteMs = effectiveTrace.tHwCompleteMs,
+                tDeliveredMs = effectiveTrace.tDeliveredMs,
                 tStagingMs = null,
                 tDngPublishMs = null,
                 tDevelopMs = null,
@@ -527,15 +600,18 @@ internal class FlightRecorderCore(
                 dngBytes = null,
                 outcome = "FAILED",
                 errorClass = cleanReason,
-                thermalBefore = trace?.vitalsBefore?.thermalStatus,
+                thermalBefore = effectiveTrace.vitalsBefore.thermalStatus,
                 thermalAfter = vitalsAfter.thermalStatus,
-                nativeHeapBeforeMb = round2(trace?.vitalsBefore?.nativeHeapMb),
+                nativeHeapBeforeMb = round2(effectiveTrace.vitalsBefore.nativeHeapMb),
                 nativeHeapAfterMb = round2(vitalsAfter.nativeHeapMb),
-                javaHeapBeforeMb = round2(trace?.vitalsBefore?.javaHeapUsedMb),
+                javaHeapBeforeMb = round2(effectiveTrace.vitalsBefore.javaHeapUsedMb),
                 javaHeapAfterMb = round2(vitalsAfter.javaHeapUsedMb),
-                hardwareDrift = trace?.hardwareDrift,
+                hardwareDrift = effectiveTrace.hardwareDrift,
+                timedOutStage = effectiveTrace.timedOutStage,
             )
-            appendBounded(shots, record, MAX_SHOTS)
+            upsertTraceRecordLocked(effectiveTrace, record)
+            effectiveTrace.terminalRecorded = true
+            if (resolvedId > 0L) markTerminalShotLocked(resolvedId)
             addAnomalyLocked(
                 nowMs = nowMs,
                 code = "CAPTURE_FAILED",
@@ -550,55 +626,58 @@ internal class FlightRecorderCore(
         val nowMs = elapsedMsClock()
         val cleanStage = sanitizeSingleLine(stage, 32).ifEmpty { "timeout" }
         synchronized(lock) {
-            val trace = pendingUnboundShot?.also { pendingUnboundShot = null }
-                ?: pendingShotsById.entries.lastOrNull()?.let { (k, v) ->
-                    pendingShotsById.remove(k)
-                    v
-                }
-            val resolvedId = trace?.shotId?.takeIf { it != 0L } ?: syntheticShotIdCounter--
-            val totalMs = trace?.let { (nowMs - it.tapAtMs).coerceAtLeast(0L) } ?: timeoutMs
-            appendBounded(
-                shots,
-                ShotWaterfallRecord(
-                    shotId = resolvedId,
-                    tTapRelMs = trace?.tTapRelMs ?: (nowMs - sessionStartMs).coerceAtLeast(0L),
-                    mode = trace?.mode ?: "UNKNOWN",
-                    saveDng = trace?.saveDng ?: false,
-                    activeLookId = trace?.activeLookId,
-                    zoomRatio = trace?.zoomRatio,
-                    minShutterFloorNs = trace?.minShutterFloorNs ?: 0L,
-                    isZslHit = trace?.isZslHit,
-                    frameCount = trace?.frameCount ?: 0,
-                    extraBurstFrames = 0,
-                    tAcceptMs = trace?.tAcceptMs,
-                    tHwStartMs = trace?.tHwStartMs,
-                    tHwCompleteMs = trace?.tHwCompleteMs,
-                    tDeliveredMs = trace?.tDeliveredMs,
-                    tStagingMs = null,
-                    tDngPublishMs = null,
-                    tDevelopMs = null,
-                    tQualityScoreMs = null,
-                    tBakeMs = null,
-                    tJpgPublishMs = null,
-                    tFinalizeMs = null,
-                    tTotalMs = totalMs,
-                    needsBake = null,
-                    outputWidth = null,
-                    outputHeight = null,
-                    jpgBytes = null,
-                    dngBytes = null,
-                    outcome = "TIMEOUT_$cleanStage",
-                    errorClass = "timeout_${timeoutMs}ms",
-                    thermalBefore = trace?.vitalsBefore?.thermalStatus,
-                    thermalAfter = vitalsAfter.thermalStatus,
-                    nativeHeapBeforeMb = round2(trace?.vitalsBefore?.nativeHeapMb),
-                    nativeHeapAfterMb = round2(vitalsAfter.nativeHeapMb),
-                    javaHeapBeforeMb = round2(trace?.vitalsBefore?.javaHeapUsedMb),
-                    javaHeapAfterMb = round2(vitalsAfter.javaHeapUsedMb),
-                    hardwareDrift = trace?.hardwareDrift,
-                ),
-                MAX_SHOTS,
+            val unbound = pendingUnboundShot?.takeIf { !it.terminalRecorded && it.timedOutStage == null }
+            // Mark and snapshot, but KEEP the trace in pendingShotsById/pendingUnboundShot so a late
+            // completion or failure merges into this exact record instead of creating a second orphan.
+            val trace: MutableShotTrace = (if (cleanStage == "ACCEPT" && unbound != null) {
+                unbound
+            } else {
+                pendingShotsById.values.lastOrNull { !it.terminalRecorded && it.timedOutStage == null } ?: unbound
+            }) ?: return
+
+            trace.timedOutStage = cleanStage
+            val resolvedId = trace.shotId.takeIf { it != 0L } ?: syntheticShotIdCounter--
+            val totalMs = (nowMs - trace.tapAtMs).coerceAtLeast(0L)
+            val record = ShotWaterfallRecord(
+                shotId = resolvedId,
+                tTapRelMs = trace.tTapRelMs,
+                mode = trace.mode,
+                saveDng = trace.saveDng,
+                activeLookId = trace.activeLookId,
+                zoomRatio = trace.zoomRatio,
+                minShutterFloorNs = trace.minShutterFloorNs,
+                isZslHit = trace.isZslHit,
+                frameCount = trace.frameCount,
+                extraBurstFrames = 0,
+                tAcceptMs = trace.tAcceptMs,
+                tHwStartMs = trace.tHwStartMs,
+                tHwCompleteMs = trace.tHwCompleteMs,
+                tDeliveredMs = trace.tDeliveredMs,
+                tStagingMs = null,
+                tDngPublishMs = null,
+                tDevelopMs = null,
+                tQualityScoreMs = null,
+                tBakeMs = null,
+                tJpgPublishMs = null,
+                tFinalizeMs = null,
+                tTotalMs = totalMs,
+                needsBake = null,
+                outputWidth = null,
+                outputHeight = null,
+                jpgBytes = null,
+                dngBytes = null,
+                outcome = "TIMEOUT_$cleanStage",
+                errorClass = "timeout_${timeoutMs}ms",
+                thermalBefore = trace.vitalsBefore.thermalStatus,
+                thermalAfter = vitalsAfter.thermalStatus,
+                nativeHeapBeforeMb = round2(trace.vitalsBefore.nativeHeapMb),
+                nativeHeapAfterMb = round2(vitalsAfter.nativeHeapMb),
+                javaHeapBeforeMb = round2(trace.vitalsBefore.javaHeapUsedMb),
+                javaHeapAfterMb = round2(vitalsAfter.javaHeapUsedMb),
+                hardwareDrift = trace.hardwareDrift,
+                timedOutStage = cleanStage,
             )
+            upsertTraceRecordLocked(trace, record)
             addAnomalyLocked(
                 nowMs = nowMs,
                 code = "CAPTURE_TIMEOUT",
@@ -616,6 +695,11 @@ internal class FlightRecorderCore(
     fun recordGlFrame(frameStartNs: Long, drawDurationNs: Long): Boolean {
         val nowMs = elapsedMsClock()
         synchronized(lock) {
+            if (lifecyclePaused) {
+                lifecyclePaused = false
+                resetWindowAccumulatorsLocked()
+                perfWindowStartMs = nowMs
+            }
             val prev = lastGlFrameNs
             lastGlFrameNs = frameStartNs
             if (prev > 0L && frameStartNs > prev) {
@@ -639,19 +723,49 @@ internal class FlightRecorderCore(
     fun recordCamHalFrame(frameTimestampNs: Long, cameraId: String?): Boolean {
         val nowMs = elapsedMsClock()
         synchronized(lock) {
-            if (!cameraId.isNullOrBlank()) {
+            if (lifecyclePaused) {
+                lifecyclePaused = false
+                resetWindowAccumulatorsLocked()
+                perfWindowStartMs = nowMs
+            }
+            if (!cameraId.isNullOrBlank() && cameraId != lastRawCamHalCameraId) {
+                lastRawCamHalCameraId = cameraId
                 activeCameraId = sanitizeSingleLine(cameraId, 24)
             }
             val prev = lastCamHalFrameNs
-            lastCamHalFrameNs = frameTimestampNs
-            if (prev > 0L && frameTimestampNs > prev) {
+            var countFrameInWindow = true
+            if (prev <= 0L) {
+                lastCamHalFrameNs = frameTimestampNs
+            } else if (frameTimestampNs > prev) {
                 val intervalMs = (frameTimestampNs - prev) / 1_000_000f
-                if (intervalMs in 0.1f..MAX_VALID_FRAME_INTERVAL_MS) {
-                    camHalIntervals.add(intervalMs)
+                if (intervalMs < MIN_PLAUSIBLE_PREVIEW_INTERVAL_MS) {
+                    // Bursty non-preview capture results / batched dispatch: ignore without moving baseline.
+                    countFrameInWindow = false
+                } else {
+                    lastCamHalFrameNs = frameTimestampNs
+                    if (intervalMs <= MAX_VALID_FRAME_INTERVAL_MS) {
+                        camHalIntervals.add(intervalMs)
+                    }
                 }
+            } else {
+                // Out-of-order timestamp from batched callbacks: never move baseline backwards.
+                countFrameInWindow = false
             }
-            windowCamHalFrameCount++
+            if (countFrameInWindow) windowCamHalFrameCount++
             return nowMs - perfWindowStartMs >= perfWindowIntervalMs
+        }
+    }
+
+    /**
+     * Synchronous lifecycle pause hook (pure in-memory, microsecond lock section, zero Binder IPC).
+     * Drops partial pre-pause window samples and marks the next post-resume frame to start a fresh
+     * perf window at its own timestamp, so background duration never inflates window durationMs/FPS.
+     */
+    fun onPerfPause() {
+        synchronized(lock) {
+            lifecyclePaused = true
+            resetWindowAccumulatorsLocked()
+            perfWindowStartMs = elapsedMsClock()
         }
     }
 
@@ -852,6 +966,7 @@ internal class FlightRecorderCore(
         synchronized(lock) {
             sessionMeta = null
             previousCrashLines = emptyList()
+            previousCrashDroppedLines = 0
             startupSpans.clear()
             uiActions.clear()
             cameraSwitches.clear()
@@ -864,6 +979,9 @@ internal class FlightRecorderCore(
             pendingFocus = null
             pendingUnboundShot = null
             pendingShotsById.clear()
+            terminalShotIds.clear()
+            lifecyclePaused = false
+            lastRawCamHalCameraId = null
             glIntervals.reset()
             glDraws.reset()
             camHalIntervals.reset()
@@ -888,6 +1006,7 @@ internal class FlightRecorderCore(
         val perfSnap: List<PerfWindowRecord>
         val anomalySnap: List<AnomalyEvent>
         val prevCrashSnap: List<String>
+        val prevCrashDroppedSnap: Int
 
         synchronized(lock) {
             if (!hasAnyRecords()) return emptyList()
@@ -900,6 +1019,7 @@ internal class FlightRecorderCore(
             perfSnap = perfWindows.toList()
             anomalySnap = anomalies.toList()
             prevCrashSnap = previousCrashLines
+            prevCrashDroppedSnap = previousCrashDroppedLines
         }
 
         val out = ArrayList<String>(
@@ -1076,12 +1196,13 @@ internal class FlightRecorderCore(
         }
 
         // 9. Previous uncaught-crash blackbox (if recovered on startup)
-        if (prevCrashSnap.isNotEmpty()) {
+        if (prevCrashSnap.isNotEmpty() || prevCrashDroppedSnap > 0) {
             out.add(
                 GSON.toJson(
                     linkedMapOf(
                         "type" to "previous_crash_recovered",
                         "lineCount" to prevCrashSnap.size,
+                        "droppedInvalidLines" to prevCrashDroppedSnap,
                     ),
                 ),
             )
@@ -1135,6 +1256,7 @@ internal class FlightRecorderCore(
             "shotsTotal" to shots.size,
             "shotsOk" to okShots.size,
             "shotsFailed" to (shots.size - okShots.size),
+            "shotsTimedOut" to shots.count { it.outcome.startsWith("TIMEOUT") },
             "shotTotalP50Ms" to shotTotalStats?.p50Ms,
             "shotTotalP95Ms" to shotTotalStats?.p95Ms,
             "shotTotalMaxMs" to shotTotalStats?.maxMs,
@@ -1225,6 +1347,7 @@ internal class FlightRecorderCore(
             "nativeMbAfter" to sh.nativeHeapAfterMb,
             "javaMbBefore" to sh.javaHeapBeforeMb,
             "javaMbAfter" to sh.javaHeapAfterMb,
+            "timedOutStage" to sh.timedOutStage,
             "drift" to driftMap,
         )
     }
@@ -1294,6 +1417,42 @@ internal class FlightRecorderCore(
         queue.addLast(item)
     }
 
+    /** In-place replaces a previously emitted timeout snapshot (by reference identity) or appends. */
+    private fun upsertTraceRecordLocked(trace: MutableShotTrace, record: ShotWaterfallRecord) {
+        val existing = trace.emittedRecord
+        if (existing != null) {
+            val idx = shots.indexOfFirst { it === existing }
+            if (idx >= 0) {
+                shots.removeAt(idx)
+                shots.add(idx, record)
+                trace.emittedRecord = record
+                return
+            }
+        }
+        appendBounded(shots, record, MAX_SHOTS)
+        trace.emittedRecord = record
+    }
+
+    private fun markTerminalShotLocked(shotId: Long) {
+        if (shotId <= 0L || shotId in terminalShotIds) return
+        while (terminalShotIds.size >= MAX_TERMINAL_SHOT_IDS) {
+            val eldest = terminalShotIds.iterator().next()
+            terminalShotIds.remove(eldest)
+        }
+        terminalShotIds.add(shotId)
+    }
+
+    private fun resetWindowAccumulatorsLocked() {
+        glIntervals.reset()
+        glDraws.reset()
+        camHalIntervals.reset()
+        windowGlFrameCount = 0
+        windowCamHalFrameCount = 0
+        windowGlErrors = 0
+        lastGlFrameNs = 0L
+        lastCamHalFrameNs = 0L
+    }
+
     private data class PendingCameraOpen(
         val startedAtMs: Long,
         val fromCameraId: String?,
@@ -1326,6 +1485,9 @@ internal class FlightRecorderCore(
         var isZslHit: Boolean? = null,
         var frameCount: Int = 0,
         var hardwareDrift: HardwareDriftAudit? = null,
+        var timedOutStage: String? = null,
+        var emittedRecord: ShotWaterfallRecord? = null,
+        var terminalRecorded: Boolean = false,
     )
 
     private class PrimitiveTimingAccumulator(capacity: Int) {
@@ -1369,10 +1531,13 @@ internal class FlightRecorderCore(
         private const val MAX_FOCUS_CYCLES: Int = 64
         private const val MAX_SHOTS: Int = 64
         private const val MAX_INFLIGHT_SHOTS: Int = 16
+        private const val MAX_TERMINAL_SHOT_IDS: Int = 128
         private const val MAX_PERF_WINDOWS: Int = 120
         private const val MAX_ANOMALIES: Int = 128
         private const val MAX_PREVIOUS_CRASH_LINES: Int = 80
-        private const val MAX_CRASH_LINE_CHARS: Int = 1024
+        private const val MAX_CRASH_LINE_CHARS: Int = 4096
+        private const val MAX_FOCUS_PAIR_VALID_MS: Long = 5_000L
+        private const val MIN_PLAUSIBLE_PREVIEW_INTERVAL_MS: Float = 5f
 
         private const val JANK_33_MS: Float = 33.34f
         private const val JANK_50_MS: Float = 50.0f
