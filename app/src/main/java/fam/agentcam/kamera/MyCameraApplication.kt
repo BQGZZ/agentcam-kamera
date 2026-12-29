@@ -11,6 +11,7 @@ import fam.agentcam.kamera.ml.SharedDepthEstimator
 import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
 import fam.agentcam.kamera.utils.AppLocaleLock
+import fam.agentcam.kamera.utils.DiagnosticProbeArchive
 import fam.agentcam.kamera.utils.PLog
 import fam.agentcam.kamera.utils.StartupTrace
 import kotlinx.coroutines.CoroutineScope
@@ -43,10 +44,10 @@ class MyCameraApplication : Application() {
         RawColorCalibrationPolicy.mode = RawColorCalibrationMode.DEFAULT
         CaptureRecoveryWorker.enqueue(this)
         ReadOnlyHardwareDiagnostics.probeAllCameraMetadataAsync(this)
-        PLog.i(
-            "AppLocale",
+        val appLocaleSummary =
             "lockedTag=${AppLocaleLock.LOCALE_TAG}, locales=${resources.configuration.locales}, defaultLocale=${Locale.getDefault().toLanguageTag()}"
-        )
+        DiagnosticProbeArchive.recordAppLocale(appLocaleSummary)
+        PLog.i("AppLocale", appLocaleSummary)
         appScope.launch {
             ScopedMediaCaptureStore.sweepStaleDngStageCache(this@MyCameraApplication)
         }

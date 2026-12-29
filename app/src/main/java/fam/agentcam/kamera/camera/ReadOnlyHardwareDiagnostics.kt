@@ -8,8 +8,8 @@ import android.graphics.Rect
 import android.util.Range
 import android.util.Size
 import android.util.SizeF
+import fam.agentcam.kamera.utils.DiagnosticProbeArchive
 import fam.agentcam.kamera.utils.PLog
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -17,15 +17,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * - Never calls CaptureRequest.Builder.set and never writes session parameters.
  * - Never uses reflection on non-SDK Key fields; types come from non-null value runtime classes only.
- * - Emits compact single-line JSON through PLog (one PLog queue entry per camera / session) so export
- *   is complete and never crowds out the 500-entry in-memory ring buffer.
+ * - Emits compact single-line JSON through PLog and mirrors the latest snapshot into
+ *   DiagnosticProbeArchive so PLog.clearLogs() / ring eviction cannot erase probe results from export.
+ * - Failures are bounded-retried and reported (never silently swallowed) without breaking startup.
  */
 internal object ReadOnlyHardwareDiagnostics {
     private const val TAG_LENS = "LensProbe"
     private const val TAG_APERTURE = "ApertureProbe"
+    private const val MAX_APERTURE_ATTEMPTS = 3
 
-    private val loggedBuilderCameraIds: MutableSet<String> =
-        Collections.synchronizedSet(mutableSetOf())
+    private val apertureAttemptTracker = ProbeAttemptTracker(maxAttemptsPerKey = MAX_APERTURE_ATTEMPTS)
     private val lensProbeScheduled = AtomicBoolean(false)
 
     fun probeAllCameraMetadataAsync(context: Context) {
@@ -36,16 +37,17 @@ internal object ReadOnlyHardwareDiagnostics {
                 {
                     try {
                         probeAllCameraMetadataBlocking(appContext)
-                    } catch (_: Exception) {
-                        // Diagnostics must never affect camera startup.
+                    } catch (e: Exception) {
+                        // Diagnostics must never affect camera startup, but failures stay visible.
+                        reportFailure("lensWorker", e, TAG_LENS)
                     }
                 },
                 "readonly-lens-probe",
             )
             worker.isDaemon = true
             worker.start()
-        } catch (_: Exception) {
-            // Ignore diagnostic scheduling failures.
+        } catch (e: Exception) {
+            reportFailure("lensSchedule", e, TAG_LENS)
         }
     }
 
@@ -55,10 +57,9 @@ internal object ReadOnlyHardwareDiagnostics {
         logicalCharacteristics: CameraCharacteristics?,
         requestBuilder: CaptureRequest.Builder,
     ) {
+        if (characteristics == null) return
+        if (!apertureAttemptTracker.tryBegin(openCameraId)) return
         try {
-            if (characteristics == null) return
-            if (!loggedBuilderCameraIds.add(openCameraId)) return
-
             val entries = ArrayList<ReadOnlyProbeReportBuilder.RawKeyEntry>()
             collectCharacteristicsEntries(characteristics, entries)
             if (logicalCharacteristics != null && logicalCharacteristics !== characteristics) {
@@ -109,9 +110,13 @@ internal object ReadOnlyHardwareDiagnostics {
                 openCameraId = openCameraId,
                 entries = entries,
             )
+            DiagnosticProbeArchive.recordApertureProbe(openCameraId, json)
+            apertureAttemptTracker.markCompleted(openCameraId)
             runCatching { PLog.i(TAG_APERTURE, json) }
-        } catch (_: Exception) {
-            // Read-only probe failure must never break lens aperture capability setup.
+        } catch (e: Exception) {
+            // Failed keys stay eligible for retry (up to budget) and remain visible in export.
+            apertureAttemptTracker.markFailed(openCameraId)
+            reportFailure("aperture:$openCameraId", e, TAG_APERTURE)
         }
     }
 
@@ -159,21 +164,64 @@ internal object ReadOnlyHardwareDiagnostics {
     ): Any? = runCatching { requestBuilder.get(key as CaptureRequest.Key<Any?>) }.getOrNull()
 
     private fun probeAllCameraMetadataBlocking(context: Context) {
-        val manager = runCatching { context.getSystemService(CameraManager::class.java) }.getOrNull() ?: return
+        val manager = runCatching { context.getSystemService(CameraManager::class.java) }.getOrNull()
+        if (manager == null) {
+            DiagnosticProbeArchive.recordLensSummary("recorded=0, error=cameraManagerUnavailable")
+            reportFailure("lensManager", "CameraManager service unavailable", TAG_LENS)
+            return
+        }
         val publicIds = runCatching { manager.cameraIdList.toList() }.getOrNull().orEmpty()
         val candidateIds = (publicIds + (0..8).map { it.toString() }).distinct()
+        var queriedCount = 0
+        var recordedCount = 0
+        var failedBuildCount = 0
+        var lastBuildError = ""
 
         for (id in candidateIds) {
             // Hidden physical IDs (such as ultra-wide / telephoto) are queryable without opening them;
             // nonexistent IDs throw IllegalArgumentException and are skipped silently.
             val characteristics = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
+            queriedCount++
             try {
                 val meta = buildLensMetadata(id, characteristics)
-                PLog.i(TAG_LENS, ReadOnlyProbeReportBuilder.buildLensMetadataJson(meta))
-            } catch (_: Exception) {
-                // Skip problematic metadata entry.
+                val json = ReadOnlyProbeReportBuilder.buildLensMetadataJson(meta)
+                DiagnosticProbeArchive.recordLensMetadata(id, json)
+                recordedCount++
+                runCatching { PLog.i(TAG_LENS, json) }
+            } catch (e: Exception) {
+                failedBuildCount++
+                lastBuildError = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
             }
         }
+
+        DiagnosticProbeArchive.recordLensSummary(
+            "recorded=$recordedCount, queried=$queriedCount, candidates=${candidateIds.size}, " +
+                "publicCount=${publicIds.size}, buildFailed=$failedBuildCount",
+        )
+        if (queriedCount == 0) {
+            reportFailure(
+                "lensQuery",
+                "no camera characteristics queryable among ${candidateIds.size} candidates (publicIds=$publicIds)",
+                TAG_LENS,
+            )
+        }
+        if (failedBuildCount > 0) {
+            reportFailure("lensBuild", "$failedBuildCount metadata build(s) failed, last=$lastBuildError", TAG_LENS)
+        }
+    }
+
+    private fun reportFailure(scope: String, e: Exception, logTag: String) {
+        reportFailure(scope, "${e.javaClass.simpleName}: ${e.message.orEmpty()}", logTag)
+    }
+
+    private fun reportFailure(scope: String, message: String, logTag: String) {
+        DiagnosticProbeArchive.recordFailure(scope, message)
+        val singleLine = message
+            .replace('\u0000', ' ')
+            .replace('\r', ' ')
+            .replace('\n', ' ')
+            .take(200)
+        runCatching { PLog.w(logTag, "diagnostic issue [$scope]: $singleLine") }
     }
 
     private fun buildLensMetadata(id: String, c: CameraCharacteristics): ReadOnlyProbeReportBuilder.LensMetadata {
