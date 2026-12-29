@@ -874,16 +874,20 @@ internal class FlightRecorderCore(
             )
             appendBounded(perfWindows, record, MAX_PERF_WINDOWS)
 
-            if ((glSummary != null && glSummary.count >= 10) &&
-                (glSummary.p95Ms > JANK_P95_THRESHOLD_MS || glSummary.jank50Count >= JANK_50_COUNT_THRESHOLD)
-            ) {
-                addAnomalyLocked(
-                    nowMs = nowMs,
-                    code = "VIEWFINDER_JANK",
-                    severity = AnomalySeverity.WARN,
-                    subject = "gl:${activeCameraId ?: "unknown"}",
-                    detail = "fps=${glFps ?: -1f} p95=${glSummary.p95Ms}ms max=${glSummary.maxMs}ms jank50=${glSummary.jank50Count}",
-                )
+            if (glSummary != null && glSummary.count >= 10) {
+                val is30fpsStream = (halFps != null && halFps in 20.0f..36.0f) ||
+                    (glFps != null && glFps in 20.0f..36.0f && glSummary.p50Ms >= 28.0f)
+                val p95Threshold = if (is30fpsStream) JANK_P95_30FPS_THRESHOLD_MS else JANK_P95_THRESHOLD_MS
+                val jank50Threshold = if (is30fpsStream) JANK_50_30FPS_COUNT_THRESHOLD else JANK_50_COUNT_THRESHOLD
+                if (glSummary.p95Ms > p95Threshold || glSummary.jank50Count >= jank50Threshold) {
+                    addAnomalyLocked(
+                        nowMs = nowMs,
+                        code = "VIEWFINDER_JANK",
+                        severity = AnomalySeverity.WARN,
+                        subject = "gl:${activeCameraId ?: "unknown"}",
+                        detail = "fps=${glFps ?: -1f} halFps=${halFps ?: -1f} p95=${glSummary.p95Ms}ms max=${glSummary.maxMs}ms jank50=${glSummary.jank50Count}",
+                    )
+                }
             }
             if (halFrames >= 10 && durationMs >= 2000L && (halFps ?: 99f) < LOW_HAL_FPS_THRESHOLD) {
                 addAnomalyLocked(
@@ -1363,13 +1367,15 @@ internal class FlightRecorderCore(
             )
         }
         val ratio = audit.shutterRatio
-        if (ratio != null && abs(ratio - 1f) > SHUTTER_DRIFT_TOLERANCE_RATIO) {
+        // Camera2 HAL honors SENSOR_EXPOSURE_TIME only under CONTROL_AE_MODE_OFF (0);
+        // under Auto AE (aeMode != 0) the builder carries stale default exposure time ignored by HAL.
+        if (audit.aeMode == AE_MODE_OFF && ratio != null && abs(ratio - 1f) > SHUTTER_DRIFT_TOLERANCE_RATIO) {
             addAnomalyLocked(
                 nowMs = nowMs,
                 code = "SHUTTER_DRIFT",
                 severity = AnomalySeverity.WARN,
                 subject = "shot:$shotId",
-                detail = "req=${audit.reqShutterNs}ns act=${audit.actShutterNs}ns ratio=$ratio driftMs=${audit.shutterDriftMs}",
+                detail = "aeMode=0 req=${audit.reqShutterNs}ns act=${audit.actShutterNs}ns ratio=$ratio driftMs=${audit.shutterDriftMs}",
             )
         }
         if (audit.apertureNoOp) {
@@ -1539,10 +1545,13 @@ internal class FlightRecorderCore(
         private const val MAX_FOCUS_PAIR_VALID_MS: Long = 5_000L
         private const val MIN_PLAUSIBLE_PREVIEW_INTERVAL_MS: Float = 5f
 
+        private const val AE_MODE_OFF: Int = 0
         private const val JANK_33_MS: Float = 33.34f
         private const val JANK_50_MS: Float = 50.0f
         private const val JANK_P95_THRESHOLD_MS: Float = 40.0f
         private const val JANK_50_COUNT_THRESHOLD: Int = 3
+        private const val JANK_P95_30FPS_THRESHOLD_MS: Float = 50.0f
+        private const val JANK_50_30FPS_COUNT_THRESHOLD: Int = 5
         private const val LOW_HAL_FPS_THRESHOLD: Float = 20.0f
         private const val THERMAL_HEADROOM_WARN: Float = 0.85f
         private const val SLOW_LENS_SWITCH_MS: Long = 600L

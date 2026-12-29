@@ -148,4 +148,23 @@ class DiagnosticProbeArchiveTest {
         assertTrue(exported.contains("I/LensProbe: {\"minFocusDiopters\":40.0}"))
         assertTrue(exported.contains("I/ApertureProbe: {\"candidates\":[\"z\"]}"))
     }
+
+    @Test
+    fun vendorKeySnapshotsPersistInOrderAndRejectOversizedPayloads() {
+        DiagnosticProbeArchive.recordApertureProbe("0", "{\"a\":1}")
+        DiagnosticProbeArchive.recordVendorKeys("4", "{\"cameraId\":\"4\",\"totalVendorKeys\":12}")
+        DiagnosticProbeArchive.recordVendorKeys("0", "{\"cameraId\":\"0\",\"totalVendorKeys\":8}")
+        DiagnosticProbeArchive.recordFailure("probe", "minor")
+
+        val lines = DiagnosticProbeArchive.snapshotLines()
+        assertEquals(4, lines.size)
+        assertEquals("I/ApertureProbe: {\"a\":1}", lines[0])
+        assertEquals("I/VendorKeys: {\"cameraId\":\"0\",\"totalVendorKeys\":8}", lines[1])
+        assertEquals("I/VendorKeys: {\"cameraId\":\"4\",\"totalVendorKeys\":12}", lines[2])
+        assertEquals("W/ProbeDiag: [probe] minor", lines[3])
+
+        val oversized = "{" + "v".repeat(DiagnosticProbeArchive.MAX_SNAPSHOT_CHARS) + "}"
+        DiagnosticProbeArchive.recordVendorKeys("2", oversized)
+        assertTrue(DiagnosticProbeArchive.snapshotLines().any { it.startsWith("W/ProbeDiag: [vendorKeysSize:2]") })
+    }
 }

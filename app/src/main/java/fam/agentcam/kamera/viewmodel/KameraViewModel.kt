@@ -219,6 +219,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
     private var cameraOpenRequested: Boolean = false
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     private var lastAppliedUseRaw: Boolean? = null
+    private var lastAppliedUwOpticalFix: Boolean? = null
     private var coldStartLookRestored = false
     private val lutsInitialized = MutableStateFlow(false)
     private var pendingProfileAfterSwitch: Pair<String, HardwareProfile>? = null
@@ -252,6 +253,9 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         val initialUseRaw = settings.value.saveDng
         lastAppliedUseRaw = initialUseRaw
         hardwareGateway.setUseRaw(initialUseRaw, reconfigureIfNeeded = false)
+        val initialUwFix = settings.value.ultraWideOpticalFixEnabled
+        lastAppliedUwOpticalFix = initialUwFix
+        cameraController.setUltraWideOpticalFixEnabled(initialUwFix)
 
         cameraController.onPlayShutterSound = {
             val s = settings.value
@@ -325,6 +329,11 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     if (lastAppliedUseRaw != wantRaw) {
                         lastAppliedUseRaw = wantRaw
                         hardwareGateway.setUseRaw(wantRaw)
+                    }
+                    val wantUwFix = s.ultraWideOpticalFixEnabled
+                    if (lastAppliedUwOpticalFix != wantUwFix) {
+                        lastAppliedUwOpticalFix = wantUwFix
+                        cameraController.setUltraWideOpticalFixEnabled(wantUwFix)
                     }
                     val profiles = HardwareProfile.allProfiles(s.customC1, s.customC2)
                     _uiState.update {
