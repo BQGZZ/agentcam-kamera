@@ -31,6 +31,8 @@ add_subdirectory(libjpeg-turbo)
 add_library(my-native-lib SHARED
     native_runtime.cpp
     native-lib.cpp
+    color_bake_core.cpp
+    color_bake_jni.cpp
     raw_signal_stats_jni.cpp
     raw_cpu_kernels_jni.cpp
     raw_packed_unpack.cpp
@@ -44,6 +46,8 @@ add_library(my-native-lib SHARED
 # Ensure IEEE finite/NaN semantics for std::isfinite() checks and signal math
 set_source_files_properties(
     native-lib.cpp
+    color_bake_core.cpp
+    color_bake_jni.cpp
     raw_develop_native.cpp
     raw_signal_stats_jni.cpp
     raw_cpu_kernels_jni.cpp
