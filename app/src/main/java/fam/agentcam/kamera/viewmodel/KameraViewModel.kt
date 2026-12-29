@@ -18,7 +18,10 @@ import android.hardware.camera2.DngCreator
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Size
+import fam.agentcam.kamera.utils.FlightRecorder
+import fam.agentcam.kamera.utils.FlightRecorderCore
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -261,15 +264,22 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         cameraController.onPhotoCaptureCompleted = { _, _ -> clearShutterBusy() }
         cameraController.onPhotoCaptureFailed = { shotId ->
             PLog.e(TAG, "Photo capture failed: shotId=$shotId")
+            FlightRecorder.onCaptureFailed(shotId, "controller_capture_failed")
             clearShutterBusy()
             showBanner("拍摄未完成，请重试")
         }
         cameraController.onPhotoCaptureReady = { photo ->
+            FlightRecorder.onShotDelivered(
+                shotId = photo.id,
+                isZslHit = photo.rawZslAnchorTimestampNs != null,
+                frameCount = photo.frames.size,
+            )
             clearShutterBusy()
             handleCapturedPhoto(photo)
         }
         cameraController.onCameraError = { code, message, _ ->
             PLog.e(TAG, "Camera error ($code): $message")
+            FlightRecorder.onCameraError(cameraController.getCurrentCameraId(), code, message)
             clearShutterBusy()
             showBanner(message)
         }
@@ -604,6 +614,16 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
     // ==================== MODES, QUICK DRAWER ("快捷") & HARDWARE PROFILES ====================
 
     fun setMode(mode: KameraMode) {
+        val prev = _uiState.value.mode
+        if (prev != mode) {
+            FlightRecorder.recordUiAction(
+                action = "mode_switch",
+                mode = mode.name,
+                cameraId = cameraState.value.currentCameraId,
+                fromValue = prev.name,
+                toValue = mode.name,
+            )
+        }
         _uiState.update {
             it.copy(
                 mode = mode,
@@ -739,62 +759,115 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
     // ==================== PRO 6-DIAL MANUAL HARDWARE CONTROLS ====================
 
     fun setManualEv(steps: Int) {
+        FlightRecorder.recordUiAction(
+            action = "manual_ev",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = steps.toString(),
+            coalesceWindowMs = FlightRecorderCore.SLIDER_COALESCE_WINDOW_MS,
+        )
         hardwareGateway.setExposureCompensation(steps)
         notifyUserManualTweak()
     }
 
     fun setManualIsoAuto() {
+        FlightRecorder.recordUiAction("manual_iso", _uiState.value.mode.name, cameraState.value.currentCameraId, toValue = "AUTO")
         hardwareGateway.setIsoAuto(true)
         notifyUserManualTweak()
     }
 
     fun setManualIso(iso: Int) {
+        FlightRecorder.recordUiAction(
+            action = "manual_iso",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = iso.toString(),
+            coalesceWindowMs = FlightRecorderCore.SLIDER_COALESCE_WINDOW_MS,
+        )
         hardwareGateway.setIso(iso)
         notifyUserManualTweak()
     }
 
     fun setManualShutterAuto() {
+        FlightRecorder.recordUiAction("manual_shutter", _uiState.value.mode.name, cameraState.value.currentCameraId, toValue = "AUTO")
         hardwareGateway.setShutterSpeedAuto(true)
         notifyUserManualTweak()
     }
 
     fun setManualShutterNs(ns: Long) {
+        FlightRecorder.recordUiAction(
+            action = "manual_shutter",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = "${ns}ns",
+            coalesceWindowMs = FlightRecorderCore.SLIDER_COALESCE_WINDOW_MS,
+        )
         hardwareGateway.setShutterSpeed(ns)
         notifyUserManualTweak()
     }
 
     fun setManualWbAuto() {
+        FlightRecorder.recordUiAction("manual_wb", _uiState.value.mode.name, cameraState.value.currentCameraId, toValue = "AUTO")
         hardwareGateway.setAwbAuto()
         notifyUserManualTweak()
     }
 
     fun setManualWbKelvin(kelvin: Int) {
+        FlightRecorder.recordUiAction(
+            action = "manual_wb",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = "${kelvin}K",
+            coalesceWindowMs = FlightRecorderCore.SLIDER_COALESCE_WINDOW_MS,
+        )
         hardwareGateway.setAwbKelvin(kelvin)
         notifyUserManualTweak()
     }
 
     fun setManualApertureAuto() {
+        FlightRecorder.recordUiAction("manual_aperture", _uiState.value.mode.name, cameraState.value.currentCameraId, toValue = "AUTO")
         hardwareGateway.setPhysicalApertureAuto(true)
         notifyUserManualTweak()
     }
 
     fun setManualAperture(aperture: Float) {
+        FlightRecorder.recordUiAction(
+            action = "manual_aperture",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = "f/${"%.2f".format(aperture)}",
+        )
         hardwareGateway.setPhysicalAperture(aperture)
         notifyUserManualTweak()
     }
 
     fun setManualAutoFocus() {
+        FlightRecorder.recordUiAction("manual_focus", _uiState.value.mode.name, cameraState.value.currentCameraId, toValue = "AF")
         hardwareGateway.setAutoFocus(true)
         notifyUserManualTweak()
     }
 
     fun setManualFocusDistance(distance: Float) {
+        FlightRecorder.recordUiAction(
+            action = "manual_focus",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = "${"%.2f".format(distance)}D",
+            coalesceWindowMs = FlightRecorderCore.SLIDER_COALESCE_WINDOW_MS,
+        )
         hardwareGateway.setFocusDistance(distance)
         notifyUserManualTweak()
     }
 
     fun toggleFocusPeaking() {
-        _uiState.update { it.copy(focusPeakingEnabled = !it.focusPeakingEnabled) }
+        val next = !_uiState.value.focusPeakingEnabled
+        FlightRecorder.recordUiAction(
+            action = "toggle_peaking",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            toValue = next.toString(),
+        )
+        _uiState.update { it.copy(focusPeakingEnabled = next) }
         pushLivePipelineState()
     }
 
@@ -1042,6 +1115,14 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectLook(lookId: String?, intensity: Float = _uiState.value.lookIntensity) {
         val clampedIntensity = intensity.coerceIn(0f, 1f)
+        FlightRecorder.recordUiAction(
+            action = "select_look",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+            fromValue = _uiState.value.activeLookId ?: "original",
+            toValue = lookId ?: "original",
+            detail = "int=${"%.2f".format(clampedIntensity)}",
+        )
         if (lookId == null || lookId == CuratedLookCatalog.ORIGINAL_ID) {
             _uiState.update {
                 it.copy(
@@ -1351,6 +1432,14 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (!resolution.requiresCameraSwitch) {
+            FlightRecorder.recordUiAction(
+                action = "zoom_change",
+                mode = _uiState.value.mode.name,
+                cameraId = active?.cameraId,
+                toValue = "${"%.2f".format(resolution.unifiedZoomRatio)}",
+                detail = "local=${"%.2f".format(resolution.localZoomRatio)} eq=${eqMm}mm",
+                coalesceWindowMs = FlightRecorderCore.SLIDER_COALESCE_WINDOW_MS,
+            )
             sensorHandoffJob?.cancel()
             hardwareGateway.setZoomRatio(resolution.localZoomRatio)
             return
@@ -1359,6 +1448,14 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         val st = currentSurfaceTexture ?: return
         sensorHandoffJob?.cancel()
         val performHandoff = {
+            FlightRecorder.recordUiAction(
+                action = "lens_handoff",
+                mode = _uiState.value.mode.name,
+                cameraId = active?.cameraId,
+                fromValue = active?.cameraId,
+                toValue = resolution.targetCamera.cameraId,
+                detail = "z=${"%.2f".format(resolution.unifiedZoomRatio)} imm=$immediateSwitch",
+            )
             hardwareGateway.switchToCameraId(resolution.targetCamera.cameraId)
             hardwareGateway.setZoomRatio(resolution.localZoomRatio)
             hardwareGateway.openCamera(st)
@@ -1378,6 +1475,11 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun switchFrontBack() {
+        FlightRecorder.recordUiAction(
+            action = "switch_front_back",
+            mode = _uiState.value.mode.name,
+            cameraId = cameraState.value.currentCameraId,
+        )
         sensorHandoffJob?.cancel()
         hardwareGateway.switchFrontBack()
         _uiState.update { it.copy(unifiedZoomRatio = 1.0f, agentState = AgentTuneStateMachine.onReset()) }
@@ -1434,12 +1536,29 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         _uiState.update { it.copy(isShutterBusy = true, lastStatusBanner = null) }
+        val snapUi = _uiState.value
+        val snapCam = cameraState.value
+        FlightRecorder.onShutterTap(
+            mode = snapUi.mode.name,
+            saveDng = settings.value.saveDng,
+            activeLookId = snapUi.activeLookId,
+            zoomRatio = snapUi.unifiedZoomRatio,
+            minShutterFloorNs = snapCam.rawMinShutterSpeedNs,
+        )
+        FlightRecorder.recordUiAction(
+            action = "shutter_tap",
+            mode = snapUi.mode.name,
+            cameraId = currentId,
+            toValue = snapUi.activeLookId ?: "original",
+            detail = "saveDng=${settings.value.saveDng} z=${"%.2f".format(snapUi.unifiedZoomRatio)}",
+        )
 
         shutterAcceptWatchdog?.cancel()
         shutterAcceptWatchdog = viewModelScope.launch {
             delay(SHUTTER_ACCEPT_TIMEOUT_MS)
             if (_uiState.value.isShutterBusy) {
                 PLog.w(TAG, "Shutter capture was not accepted within ${SHUTTER_ACCEPT_TIMEOUT_MS}ms; unlocking UI")
+                FlightRecorder.onCaptureTimeout("ACCEPT", SHUTTER_ACCEPT_TIMEOUT_MS)
                 clearShutterBusy()
                 showBanner("相机正在对焦或切镜，请再试一次")
             }
@@ -1449,6 +1568,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             delay(SHUTTER_COMPLETE_TIMEOUT_MS)
             if (_uiState.value.isShutterBusy) {
                 PLog.w(TAG, "Shutter capture timed out after ${SHUTTER_COMPLETE_TIMEOUT_MS}ms; unlocking UI")
+                FlightRecorder.onCaptureTimeout("COMPLETE", SHUTTER_COMPLETE_TIMEOUT_MS)
                 clearShutterBusy()
                 showBanner("快门超时，已自动恢复")
             }
@@ -1460,6 +1580,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             photoCaptureOptions = PhotoCaptureOptions(),
             onAccepted = { shotId ->
                 PLog.d(TAG, "Capture accepted: shotId=$shotId")
+                FlightRecorder.onCaptureAccepted(shotId)
                 shutterAcceptWatchdog?.cancel()
                 shutterAcceptWatchdog = null
             },
@@ -1499,6 +1620,21 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
             var savedJpgUri: Uri? = null
             var savedDngUri: Uri? = null
             var companionBitmap: Bitmap? = null
+            val tStageStart = SystemClock.elapsedRealtime()
+            var tStagingMs: Long? = null
+            var tDngPublishMs: Long? = null
+            var tDevelopMs: Long? = null
+            var tQualityScoreMs: Long? = null
+            var tBakeMs: Long? = null
+            var tJpgPublishMs: Long? = null
+            var tFinalizeMs: Long? = null
+            var extraBurstFrames = 0
+            var needsBakeFlag: Boolean? = null
+            var outputW: Int? = null
+            var outputH: Int? = null
+            var stagedJpgBytes: Long? = null
+            var stagedDngBytes: Long? = null
+            var pipelineErrorClass: String? = null
 
             try {
                 // Phase 1: Stage raw/jpg frames immediately & release every Camera2 SafeImage buffer fast!
@@ -1608,6 +1744,10 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 val extraFrames = stagingGuard.extraBurstFrameCount()
+                extraBurstFrames = extraFrames
+                stagedJpgBytes = stagedJpgFile?.takeIf { it.exists() }?.length()
+                stagedDngBytes = stagedDngFile?.takeIf { it.exists() }?.length()
+                tStagingMs = SystemClock.elapsedRealtime() - tStageStart
                 if (extraFrames > 0) {
                     PLog.w(
                         TAG,
@@ -1632,6 +1772,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
 
                 // Phase 2: Publish untouched linear DNG atomically to MediaStore & persist URI immediately
                 stagedDngFile?.let { dngFile ->
+                    val tDngStart = SystemClock.elapsedRealtime()
                     savedDngUri = ScopedMediaCaptureStore.publishStagedFileAtomically(
                         context = appContext,
                         stagedFile = dngFile,
@@ -1639,11 +1780,13 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         mimeType = "image/x-adobe-dng",
                     )
                     savedDngUri?.let { uri -> capturePipeline.recordPublishedDngUri(stem, uri) }
+                    tDngPublishMs = SystemClock.elapsedRealtime() - tDngStart
                 }
 
                 // Phase 3: Develop companion PBR Neutral bitmap from DNG if needed, bake WYSIWYG LUT/Recipe into JPG
                 val dngToDevelop = stagedDngFile
                 if (companionBitmap == null && dngToDevelop != null) {
+                    val tDevStart = SystemClock.elapsedRealtime()
                     val sNow = settings.value
                     val isUw = capturedOpticalGeometry?.isUltraWide == true
                     companionBitmap = RawDemosaicProcessor.getInstance().developDngToBitmap(
@@ -1655,6 +1798,7 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         opticalGeometry = capturedOpticalGeometry,
                         allowDeadCornerCrop = sNow.ultraWideOpticalFixEnabled && isUw,
                     )
+                    tDevelopMs = SystemClock.elapsedRealtime() - tDevStart
                 }
 
                 var sharpness = 0f
@@ -1665,19 +1809,27 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                 val srcBmp = companionBitmap
                 val jpgToPublish = stagedJpgFile
                 if (srcBmp != null) {
+                    outputW = srcBmp.width
+                    outputH = srcBmp.height
                     // BlazeFace + Laplacian quality scoring for Studio Session best-frame auto-picking
+                    val tQualStart = SystemClock.elapsedRealtime()
                     val quality = scoreCapturedBitmapQuality(srcBmp)
+                    tQualityScoreMs = SystemClock.elapsedRealtime() - tQualStart
                     sharpness = quality.sharpnessScore
                     faceScore = quality.faceScore
                     openEye = quality.openEyeScore
                     overallRank = quality.overallRankScore
 
                     val needsBake = !colorSnap.isNoOpForBake || lutSnap != null
+                    needsBakeFlag = needsBake
+                    val tBakeStart = SystemClock.elapsedRealtime()
                     val finalBmp = if (needsBake) {
                         LiveColorPipelineProcessor.bakeBitmap(srcBmp, lutSnap, colorSnap)
                     } else {
                         srcBmp
                     }
+                    tBakeMs = if (needsBake) SystemClock.elapsedRealtime() - tBakeStart else 0L
+                    val tJpgPubStart = SystemClock.elapsedRealtime()
                     savedJpgUri = ScopedMediaCaptureStore.saveBitmapAsSrgbJpegAtomically(
                         context = appContext,
                         stem = stem,
@@ -1687,18 +1839,23 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                         exifMetadata = captureExifMeta ?: buildCaptureExifMetadata(null, uiSnap, capturedAtMs, captureLocation),
                         enforceSrgb = settings.value.socialSrgbGuard,
                     )
+                    tJpgPublishMs = SystemClock.elapsedRealtime() - tJpgPubStart
                     if (finalBmp !== srcBmp) finalBmp.recycle()
                     srcBmp.recycle()
                 } else if (jpgToPublish != null) {
+                    needsBakeFlag = false
+                    val tJpgPubStart = SystemClock.elapsedRealtime()
                     savedJpgUri = ScopedMediaCaptureStore.publishStagedFileAtomically(
                         context = appContext,
                         stagedFile = jpgToPublish,
                         displayName = "$stem.jpg",
                         mimeType = "image/jpeg",
                     )
+                    tJpgPublishMs = SystemClock.elapsedRealtime() - tJpgPubStart
                 }
 
                 // Phase 4: Finalize DB row, recompute Session best-shot crown, remove staging dir
+                val tFinStart = SystemClock.elapsedRealtime()
                 capturePipeline.finalizeAndPublish(
                     stem = stem,
                     publishedJpgUri = savedJpgUri,
@@ -1708,9 +1865,34 @@ class KameraViewModel(application: Application) : AndroidViewModel(application) 
                     openEyeScore = openEye,
                     overallRankScore = overallRank,
                 )
+                tFinalizeMs = SystemClock.elapsedRealtime() - tFinStart
             } catch (t: Throwable) {
+                pipelineErrorClass = t.javaClass.simpleName
                 PLog.e(TAG, "Failed saving captured photo $stem", t)
             } finally {
+                val outcome = if (pipelineErrorClass != null || (savedJpgUri == null && savedDngUri == null)) {
+                    "FAILED"
+                } else {
+                    "OK"
+                }
+                FlightRecorder.onShotPipelineCompleted(
+                    shotId = photo.id,
+                    outcome = outcome,
+                    extraBurstFrames = extraBurstFrames,
+                    tStagingMs = tStagingMs,
+                    tDngPublishMs = tDngPublishMs,
+                    tDevelopMs = tDevelopMs,
+                    tQualityScoreMs = tQualityScoreMs,
+                    tBakeMs = tBakeMs,
+                    tJpgPublishMs = tJpgPublishMs,
+                    tFinalizeMs = tFinalizeMs,
+                    needsBake = needsBakeFlag,
+                    outputWidth = outputW,
+                    outputHeight = outputH,
+                    jpgBytes = stagedJpgBytes,
+                    dngBytes = stagedDngBytes,
+                    errorClass = pipelineErrorClass,
+                )
                 CapturePersistService.releaseKeepAlive(appContext)
                 val label = buildString {
                     if (savedJpgUri != null && savedDngUri != null) append("已安全落盘 JPG + DNG")

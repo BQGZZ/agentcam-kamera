@@ -6,9 +6,11 @@ import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.os.SystemClock
 import fam.agentcam.kamera.core.color.ColorRecipe
 import fam.agentcam.kamera.core.color.LiveColorPipelineState
 import fam.agentcam.kamera.lut.LutConfig
+import fam.agentcam.kamera.utils.FlightRecorder
 import fam.agentcam.kamera.utils.PLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -444,6 +446,7 @@ class KameraGlRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         val st = surfaceTexture ?: return
+        val frameStartNs = if (FlightRecorder.isEnabled) SystemClock.elapsedRealtimeNanos() else 0L
         if (frameAvailable.compareAndSet(true, false)) {
             runCatching {
                 st.updateTexImage()
@@ -516,8 +519,12 @@ class KameraGlRenderer(
             val err = GLES30.glGetError()
             if (err != GLES30.GL_NO_ERROR) {
                 loggedDrawError = true
+                FlightRecorder.recordGlError(err)
                 PLog.e(TAG, "GL draw error: 0x${err.toString(16)}")
             }
+        }
+        if (frameStartNs != 0L) {
+            FlightRecorder.recordGlFrame(frameStartNs, SystemClock.elapsedRealtimeNanos() - frameStartNs)
         }
     }
 

@@ -2,11 +2,13 @@ package fam.agentcam.kamera.utils
 
 import android.os.Process
 import android.os.SystemClock
+import fam.agentcam.kamera.BuildConfig
 import java.util.concurrent.atomic.AtomicBoolean
 
 object StartupTrace {
     private const val TAG = "StartupTrace"
-    const val ENABLED = false
+    val ENABLED: Boolean
+        get() = BuildConfig.DEBUG
     private val processStartElapsedMs = Process.getStartElapsedRealtime()
     private val fullyDrawnReported = AtomicBoolean(false)
 
@@ -14,6 +16,7 @@ object StartupTrace {
         if (!ENABLED) return
         val sinceProcessStart = SystemClock.elapsedRealtime() - processStartElapsedMs
         val suffix = detail?.takeIf { it.isNotBlank() }?.let { " | $it" } ?: ""
+        FlightRecorder.recordStartupSpan(stage, sinceProcessStart, durationMs = null, detail = detail)
         PLog.i(TAG, "$stage @ ${sinceProcessStart}ms$suffix")
     }
 
@@ -23,10 +26,18 @@ object StartupTrace {
         return try {
             block()
         } finally {
-            val duration = SystemClock.elapsedRealtime() - start
-            val suffix = detail?.takeIf { it.isNotBlank() }?.let { " | $it" } ?: ""
-            mark("$stage finished in ${duration}ms", suffix)
+            recordMeasureFinished(stage, detail, start)
         }
+    }
+
+    @PublishedApi
+    internal fun recordMeasureFinished(stage: String, detail: String?, startElapsedMs: Long) {
+        val end = SystemClock.elapsedRealtime()
+        val duration = end - startElapsedMs
+        val sinceProcessStart = end - processStartElapsedMs
+        val suffix = detail?.takeIf { it.isNotBlank() }?.let { " | $it" } ?: ""
+        FlightRecorder.recordStartupSpan(stage, sinceProcessStart, durationMs = duration, detail = detail)
+        PLog.i(TAG, "$stage finished in ${duration}ms @ ${sinceProcessStart}ms$suffix")
     }
 
     fun reportFullyDrawn(stage: String) {
