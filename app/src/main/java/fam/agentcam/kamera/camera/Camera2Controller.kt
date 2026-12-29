@@ -37,6 +37,7 @@ import fam.agentcam.kamera.raw.RawProcessingMode
 import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
 import fam.agentcam.kamera.raw.RawMetadata
+import fam.agentcam.kamera.utils.FlightRecorder
 import fam.agentcam.kamera.utils.PLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1326,6 +1327,7 @@ class Camera2Controller(private val context: Context) {
                 shot.timestampByFrameNumber[frameNumber] = timestamp
                 pendingCaptureStartedTimestamps[frameNumber] = timestamp
                 registerPhotoTimestamp(shot, timestamp)
+                FlightRecorder.onHwCaptureStarted(shot.id)
                 if (!progressStarted && activePhotoCapture === shot && !shot.continuousBurst && !shot.failed) {
                     progressStarted = true
                     val progress = PhotoCaptureProgress(
@@ -1371,6 +1373,7 @@ class Camera2Controller(private val context: Context) {
                 val role = request.operationTag as? MultiFrameCaptureRole
                 if (role == null || role == MultiFrameCaptureRole.BASE) {
                     lastCaptureResult = result
+                    FlightRecorder.onStillCaptureResult(shot.id, request, result, activeOpenCameraId, shot.state)
                 }
                 if (shot.state.hdrBracketCapturing) logHdrBracketActualExposure(request, result)
             }
@@ -1403,6 +1406,10 @@ class Camera2Controller(private val context: Context) {
                     shot.lostImageFrameNumbers.add(failure.frameNumber)
                     timestamp?.let { shot.expectedImageTimestamps.remove(it) }
                 }
+                FlightRecorder.onCaptureFailed(
+                    shot.id,
+                    "frame_${failure.frameNumber}_reason_${failure.reason}_img_${failure.wasImageCaptured()}",
+                )
                 failPhotoCapture(shot, "frame ${failure.frameNumber} failed: ${failure.reason}", retryUltra = true)
             }
 
@@ -1714,6 +1721,9 @@ class Camera2Controller(private val context: Context) {
                 val physicalCameraId = activeOutputPhysicalCameraId
                     ?: result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)
                 val cameraId = physicalCameraId ?: getActiveOpenCameraId()
+                if (FlightRecorder.isEnabled) {
+                    FlightRecorder.recordCamHalFrame(SystemClock.elapsedRealtimeNanos(), cameraId)
+                }
                 val physicalResult = physicalCameraId?.let { result.physicalCameraResults[it] }
                 val externalLens = realtimeStabilizationCoordinator.externalLensStabilizationConfig
                 activeOpticalCameraId = cameraId
@@ -1733,6 +1743,7 @@ class Camera2Controller(private val context: Context) {
                                     isPreviewActive = it.isPreviewActive || cutover != null,
                                 )
                             }
+                            FlightRecorder.onCameraFirstFrame(cameraId)
                         }
                     }
                 }
@@ -1761,6 +1772,10 @@ class Camera2Controller(private val context: Context) {
                 when (afState) {
                     CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED -> {
                         logFocusTerminalResult(result, afState)
+                        FlightRecorder.onFocusResult(
+                            "FOCUSED_LOCKED",
+                            result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                        )
                         _state.value = _state.value.copy(isFocusing = false, focusSuccess = true)
                         // 只在首次锁定时记录一次，后续 AF 狩猎重新锁定不再覆盖
                         if (!_state.value.isFocusLocked && !isFocusLockedWaitingForSceneChange) {
@@ -1770,6 +1785,10 @@ class Camera2Controller(private val context: Context) {
 
                     CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED -> {
                         logFocusTerminalResult(result, afState)
+                        FlightRecorder.onFocusResult(
+                            "NOT_FOCUSED_LOCKED",
+                            result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                        )
                         _state.value = _state.value.copy(isFocusing = false, focusSuccess = false)
                         if (!_state.value.isFocusLocked && !isFocusLockedWaitingForSceneChange) {
                             recordFocusLockExposure(result)
@@ -3205,6 +3224,11 @@ class Camera2Controller(private val context: Context) {
         val requestedPhysicalCameraId = resolveRequestedPhysicalCameraId(_state.value, selectedCamera)
         var outputPhysicalCameraId = requestedPhysicalCameraId
         activeOutputPhysicalCameraId = outputPhysicalCameraId
+        FlightRecorder.onCameraOpenStarted(
+            targetCameraId = cameraId,
+            openCameraId = openCameraId,
+            trigger = captureMode.name,
+        )
 
         PLog.i(
             TAG,

@@ -142,7 +142,8 @@ object PLog {
     fun getFormattedLogs(context: Context): String {
         val entries = getAllLogs()
         val probeSection = DiagnosticProbeArchive.formatExportSection()
-        if (entries.isEmpty() && probeSection.isEmpty()) {
+        val flightSection = FlightRecorder.formatExportSection()
+        if (entries.isEmpty() && probeSection.isEmpty() && flightSection.isEmpty()) {
             return "暂无日志记录"
         }
 
@@ -175,6 +176,10 @@ object PLog {
             if (probeSection.isNotEmpty()) {
                 appendLine()
                 append(probeSection)
+            }
+            if (flightSection.isNotEmpty()) {
+                appendLine()
+                append(flightSection)
             }
         }
     }

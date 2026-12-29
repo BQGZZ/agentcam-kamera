@@ -12,6 +12,7 @@ import fam.agentcam.kamera.raw.RawColorCalibrationMode
 import fam.agentcam.kamera.raw.RawColorCalibrationPolicy
 import fam.agentcam.kamera.utils.AppLocaleLock
 import fam.agentcam.kamera.utils.DiagnosticProbeArchive
+import fam.agentcam.kamera.utils.FlightRecorder
 import fam.agentcam.kamera.utils.PLog
 import fam.agentcam.kamera.utils.StartupTrace
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,7 @@ class MyCameraApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        FlightRecorder.init(this)
         StartupTrace.mark("Application.onCreate start")
         instance = this
         OfflineGate.setByokEnabled(false)
