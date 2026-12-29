@@ -17,6 +17,7 @@ object ReadOnlyProbeReportBuilder {
     const val SCHEMA_VERSION: Int = 1
     const val DEFAULT_MAX_REQUEST_CANDIDATES: Int = 24
     const val DEFAULT_MAX_SESSION_CANDIDATES: Int = 12
+    const val DEFAULT_MAX_VENDOR_KEY_NAMES: Int = 160
     const val MAX_VALUE_TEXT_LENGTH: Int = 80
     const val NON_NUMERIC_PLACEHOLDER: String = "<non-numeric>"
     private const val MAX_ARRAY_ITEMS_IN_TEXT: Int = 24
@@ -262,6 +263,66 @@ object ReadOnlyProbeReportBuilder {
         val physIdsArray = JsonArray()
         meta.physicalCameraIds.forEach { physIdsArray.add(it) }
         root.add("physicalIds", physIdsArray)
+        return gson.toJson(root)
+    }
+
+    /**
+     * Emits a compact single-line JSON listing ONLY non-`android.*` vendor key names
+     * (characteristics / capture request / session) after privacy filtering.
+     *
+     * Strictly emits ZERO key values so OEM strings/serials can never leak, while allowing
+     * one-shot verification of whether a device hides aperture or optical controls under a
+     * non-standard vendor namespace (e.g., on logical multi-cam IDs such as Z70U cam=4).
+     */
+    fun buildVendorKeyNamesJson(
+        cameraId: String,
+        charKeyNames: Collection<String>,
+        requestKeyNames: Collection<String>,
+        sessionKeyNames: Collection<String>,
+        maxKeysPerBucket: Int = DEFAULT_MAX_VENDOR_KEY_NAMES,
+    ): String {
+        require(maxKeysPerBucket >= 0) { "maxKeysPerBucket must be >= 0" }
+
+        fun filterVendor(raw: Collection<String>): List<String> = raw.asSequence()
+            .map { it.trim() }
+            .filter {
+                it.isNotEmpty() &&
+                    !it.lowercase().startsWith("android.") &&
+                    !ApertureVendorProbe.isPrivacySensitiveKey(it)
+            }
+            .distinct()
+            .sorted()
+            .toList()
+
+        val charVendor = filterVendor(charKeyNames)
+        val reqVendor = filterVendor(requestKeyNames)
+        val sessionVendor = filterVendor(sessionKeyNames)
+
+        val allDistinctPrivacy = (charKeyNames + requestKeyNames + sessionKeyNames)
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.lowercase().startsWith("android.") }
+            .distinct()
+            .count { ApertureVendorProbe.isPrivacySensitiveKey(it) }
+        val allDistinctVendor = (charVendor + reqVendor + sessionVendor).distinct().size
+
+        fun toJsonArray(list: List<String>): JsonArray {
+            val arr = JsonArray()
+            list.take(maxKeysPerBucket).forEach { arr.add(it) }
+            return arr
+        }
+
+        val root = JsonObject()
+        root.addProperty("schema", SCHEMA_VERSION)
+        root.addProperty("cameraId", cameraId)
+        root.addProperty("totalVendorKeys", allDistinctVendor)
+        root.addProperty("privacyFilteredKeys", allDistinctPrivacy)
+        root.addProperty("charTotal", charVendor.size)
+        root.addProperty("reqTotal", reqVendor.size)
+        root.addProperty("sessionTotal", sessionVendor.size)
+        root.add("charKeys", toJsonArray(charVendor))
+        root.add("reqKeys", toJsonArray(reqVendor))
+        root.add("sessionKeys", toJsonArray(sessionVendor))
         return gson.toJson(root)
     }
 

@@ -15,6 +15,7 @@ package fam.agentcam.kamera.utils
 internal object DiagnosticProbeArchive {
     const val MAX_LENS_SNAPSHOTS: Int = 16
     const val MAX_APERTURE_SNAPSHOTS: Int = 16
+    const val MAX_VENDOR_KEY_SNAPSHOTS: Int = 16
     const val MAX_FAILURE_RECORDS: Int = 16
     const val MAX_SNAPSHOT_CHARS: Int = 64_000
     const val MAX_SUMMARY_CHARS: Int = 512
@@ -29,6 +30,7 @@ internal object DiagnosticProbeArchive {
     private var lensSummaryLine: String? = null
     private val lensSnapshots = LinkedHashMap<String, String>()
     private val apertureSnapshots = LinkedHashMap<String, String>()
+    private val vendorKeySnapshots = LinkedHashMap<String, String>()
     private val failures = LinkedHashMap<String, String>()
 
     fun recordAppLocale(summary: String) {
@@ -71,6 +73,21 @@ internal object DiagnosticProbeArchive {
         }
     }
 
+    fun recordVendorKeys(cameraId: String, json: String) {
+        val key = sanitizeKey(cameraId)
+        if (json.length > MAX_SNAPSHOT_CHARS) {
+            recordFailure(
+                "vendorKeysSize:$key",
+                "snapshot omitted: ${json.length} chars exceeds limit $MAX_SNAPSHOT_CHARS",
+            )
+            return
+        }
+        val line = "I/VendorKeys: $json"
+        synchronized(lock) {
+            putAndTrim(vendorKeySnapshots, key, line, MAX_VENDOR_KEY_SNAPSHOTS)
+        }
+    }
+
     fun recordFailure(scope: String, detail: String) {
         val cleanScope = sanitizeSingleLine(scope, 64).ifEmpty { "unknown" }
         val cleanDetail = sanitizeSingleLine(detail, MAX_FAILURE_DETAIL_CHARS)
@@ -82,16 +99,18 @@ internal object DiagnosticProbeArchive {
 
     fun hasAnySnapshot(): Boolean = synchronized(lock) {
         appLocaleLine != null || lensSummaryLine != null ||
-            lensSnapshots.isNotEmpty() || apertureSnapshots.isNotEmpty() || failures.isNotEmpty()
+            lensSnapshots.isNotEmpty() || apertureSnapshots.isNotEmpty() ||
+            vendorKeySnapshots.isNotEmpty() || failures.isNotEmpty()
     }
 
-    /** Deterministic order: AppLocale, LensProbeSummary, sorted LensProbe, sorted ApertureProbe, sorted failures. */
+    /** Deterministic order: AppLocale, LensProbeSummary, sorted LensProbe, sorted ApertureProbe, sorted VendorKeys, sorted failures. */
     fun snapshotLines(): List<String> = synchronized(lock) {
         buildList {
             appLocaleLine?.let { add(it) }
             lensSummaryLine?.let { add(it) }
             lensSnapshots.toSortedMap().values.forEach { add(it) }
             apertureSnapshots.toSortedMap().values.forEach { add(it) }
+            vendorKeySnapshots.toSortedMap().values.forEach { add(it) }
             failures.toSortedMap().values.forEach { add(it) }
         }
     }
@@ -113,6 +132,7 @@ internal object DiagnosticProbeArchive {
             lensSummaryLine = null
             lensSnapshots.clear()
             apertureSnapshots.clear()
+            vendorKeySnapshots.clear()
             failures.clear()
         }
     }

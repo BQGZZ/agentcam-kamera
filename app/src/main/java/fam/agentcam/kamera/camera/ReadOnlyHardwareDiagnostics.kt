@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object ReadOnlyHardwareDiagnostics {
     private const val TAG_LENS = "LensProbe"
     private const val TAG_APERTURE = "ApertureProbe"
+    private const val TAG_VENDOR_KEYS = "VendorKeys"
     private const val MAX_APERTURE_ATTEMPTS = 3
 
     private val apertureAttemptTracker = ProbeAttemptTracker(maxAttemptsPerKey = MAX_APERTURE_ATTEMPTS)
@@ -192,6 +193,7 @@ internal object ReadOnlyHardwareDiagnostics {
                 failedBuildCount++
                 lastBuildError = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
             }
+            recordVendorKeyNamesReadOnly(id, characteristics)
         }
 
         DiagnosticProbeArchive.recordLensSummary(
@@ -207,6 +209,32 @@ internal object ReadOnlyHardwareDiagnostics {
         }
         if (failedBuildCount > 0) {
             reportFailure("lensBuild", "$failedBuildCount metadata build(s) failed, last=$lastBuildError", TAG_LENS)
+        }
+    }
+
+    /**
+     * Collects ONLY non-`android.*` key names (strictly zero values) from static CameraCharacteristics
+     * for every discovered camera ID, including logical multi-cam IDs (e.g., Z70U cam=4).
+     */
+    private fun recordVendorKeyNamesReadOnly(id: String, characteristics: CameraCharacteristics) {
+        try {
+            val charNames = runCatching { characteristics.keys }.getOrNull().orEmpty().map { it.name }
+            val reqNames = runCatching { characteristics.getAvailableCaptureRequestKeys() }
+                .getOrNull().orEmpty().map { it.name }
+            val sessionReqNames = runCatching { characteristics.getAvailableSessionKeys() }
+                .getOrNull().orEmpty().map { it.name }
+            val sessionCharNames = runCatching { characteristics.getAvailableSessionCharacteristicsKeys() }
+                .getOrNull().orEmpty().map { it.name }
+            val json = ReadOnlyProbeReportBuilder.buildVendorKeyNamesJson(
+                cameraId = id,
+                charKeyNames = charNames,
+                requestKeyNames = reqNames,
+                sessionKeyNames = sessionReqNames + sessionCharNames,
+            )
+            DiagnosticProbeArchive.recordVendorKeys(id, json)
+            runCatching { PLog.i(TAG_VENDOR_KEYS, json) }
+        } catch (e: Exception) {
+            reportFailure("vendorKeys:$id", e, TAG_VENDOR_KEYS)
         }
     }
 

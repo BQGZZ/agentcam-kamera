@@ -6431,6 +6431,32 @@ class Camera2Controller(private val context: Context) {
         }
     }
 
+    @Volatile
+    private var ultraWideOpticalFixEnabled: Boolean = true
+
+    /**
+     * Enables/disables the ultra-wide optical-circle dead-corner hardware crop floor when HAL
+     * does not advertise active distortion correction. Re-applies zoom immediately if on UW lens.
+     */
+    fun setUltraWideOpticalFixEnabled(enabled: Boolean) {
+        val changed = ultraWideOpticalFixEnabled != enabled
+        ultraWideOpticalFixEnabled = enabled
+        if (!changed) return
+        val handler = cameraHandler
+        if (handler != null && Looper.myLooper() != handler.looper) {
+            handler.post { reapplyCurrentZoomForOpticalFix() }
+        } else {
+            reapplyCurrentZoomForOpticalFix()
+        }
+    }
+
+    private fun reapplyCurrentZoomForOpticalFix() {
+        val currentCam = _state.value.getCurrentCameraInfo()
+        if (currentCam?.lensType == LensType.BACK_ULTRA_WIDE && previewRequestBuilder != null) {
+            setZoomRatio(_state.value.zoomRatio)
+        }
+    }
+
     /**
      * 应用变焦设置
      */
@@ -6446,11 +6472,13 @@ class Camera2Controller(private val context: Context) {
             val camera = state.getCurrentCameraInfo()
             val zoomRatioRange = characteristics.readMetadataOrNull(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
             val activeRect = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            val clampedZoom = clampZoomRatio(state.zoomRatio, camera, characteristics, zoomRatioRange)
+            val effectiveZoom = resolveEffectiveHardwareZoom(clampedZoom, camera, characteristics, zoomRatioRange)
 
             applyZoomRequestSettings(
                 builder = builder,
                 camera = camera,
-                zoomRatio = clampZoomRatio(state.zoomRatio, camera, characteristics, zoomRatioRange),
+                zoomRatio = effectiveZoom,
                 activeRect = activeRect,
                 zoomRatioRange = zoomRatioRange,
                 resetCropAtUnitZoom = false
@@ -6458,6 +6486,26 @@ class Camera2Controller(private val context: Context) {
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to apply zoom settings", e)
         }
+    }
+
+    private fun resolveEffectiveHardwareZoom(
+        clampedZoomRatio: Float,
+        camera: CameraInfo?,
+        characteristics: CameraCharacteristics,
+        zoomRatioRange: Range<Float>?,
+    ): Float {
+        if (hasActiveXiaomiOpticalZoom(camera)) return clampedZoomRatio
+        val maxDigitalZoom = zoomRatioRange?.upper
+            ?: characteristics.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)
+            ?: 1f
+        return UltraWideCornerGuardPolicy.resolveEffectiveHardwareZoom(
+            requestedZoomRatio = clampedZoomRatio,
+            lensType = camera?.lensType,
+            opticalFixEnabled = ultraWideOpticalFixEnabled,
+            availableDistortionModes = availableDistortionCorrectionModes,
+            minSupportedZoom = zoomRatioRange?.lower ?: 1f,
+            maxSupportedZoom = maxDigitalZoom,
+        )
     }
 
     private fun resolveZoomRequestCharacteristics(openCameraId: String): CameraCharacteristics {
@@ -7967,10 +8015,16 @@ class Camera2Controller(private val context: Context) {
             }
 
             val activeRect = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            val effectiveZoomRatio = resolveEffectiveHardwareZoom(
+                clampedZoomRatio = clampedRatio,
+                camera = camera,
+                characteristics = characteristics,
+                zoomRatioRange = zoomRatioRange,
+            )
             applyZoomRequestSettings(
                 builder = builder,
                 camera = camera,
-                zoomRatio = clampedRatio,
+                zoomRatio = effectiveZoomRatio,
                 activeRect = activeRect,
                 zoomRatioRange = zoomRatioRange,
                 resetCropAtUnitZoom = true
@@ -7988,7 +8042,7 @@ class Camera2Controller(private val context: Context) {
                 "SCALER_CROP_REGION"
             }
             val applyTiming = if (captureSession == null) "builder-only" else "preview"
-            PLog.d(TAG, "setZoomRatio: $ratio -> $clampedRatio ($zoomMode, $applyTiming)")
+            PLog.d(TAG, "setZoomRatio: $ratio -> $clampedRatio (hw=$effectiveZoomRatio, $zoomMode, $applyTiming)")
 
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to set zoom", e)

@@ -190,4 +190,46 @@ class ReadOnlyProbeReportBuilderTest {
         assertTrue(missing.get("minFocusCm").isJsonNull)
         assertNotNull(missing.get("apertures"))
     }
+
+    @Test
+    fun vendorKeyNamesReportFiltersStandardAndPrivacyKeysAndEmitsNamesOnly() {
+        val json = ReadOnlyProbeReportBuilder.buildVendorKeyNamesJson(
+            cameraId = "4",
+            charKeyNames = listOf(
+                "android.lens.info.availableApertures",
+                "org.codeaurora.qcamera3.sensor.mode",
+                "com.nubia.camera.lens.var_f",
+                "com.nubia.camera.gps.location",
+                "com.nubia.camera.lens.var_f",
+            ),
+            requestKeyNames = listOf(
+                "android.control.aeMode",
+                "com.zte.camera.iris.step",
+                "vendor.device.serial.number",
+            ),
+            sessionKeyNames = listOf(
+                "android.control.zoomRatio",
+                "com.nubia.session.dualLensMode",
+            ),
+            maxKeysPerBucket = 10,
+        )
+        assertFalse(json.contains('\n'))
+        assertFalse(json.contains("android."))
+        assertFalse(json.contains("gps"))
+        assertFalse(json.contains("serial"))
+
+        val root = JsonParser.parseString(json).asJsonObject
+        assertEquals(1, root.get("schema").asInt)
+        assertEquals("4", root.get("cameraId").asString)
+        assertEquals(2, root.get("privacyFilteredKeys").asInt)
+        assertEquals(4, root.get("totalVendorKeys").asInt)
+        assertEquals(2, root.get("charTotal").asInt)
+        assertEquals(1, root.get("reqTotal").asInt)
+        assertEquals(1, root.get("sessionTotal").asInt)
+
+        val charKeys = root.getAsJsonArray("charKeys").map { it.asString }
+        assertEquals(listOf("com.nubia.camera.lens.var_f", "org.codeaurora.qcamera3.sensor.mode"), charKeys)
+        assertEquals(listOf("com.zte.camera.iris.step"), root.getAsJsonArray("reqKeys").map { it.asString })
+        assertEquals(listOf("com.nubia.session.dualLensMode"), root.getAsJsonArray("sessionKeys").map { it.asString })
+    }
 }

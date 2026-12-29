@@ -390,4 +390,91 @@ class FlightRecorderCoreTest {
         // Summary must always remain the very first record
         assertEquals("summary", records.first()["type"].asString)
     }
+
+    @Test
+    fun autoAeDoesNotEmitShutterDriftFalseAlarmWhileStillFlaggingFloorBreach() {
+        var now = 2_000L
+        val core = FlightRecorderCore(elapsedMsClock = { now })
+        core.onShutterTap("SNAP", false, null, 1.0f, 16_666_666L, SystemVitalsSnapshot())
+        now += 20L
+        core.onCaptureAccepted(77L)
+        now += 80L
+        // Auto AE (aeMode = 1): HAL legitimately picks 40ms ignoring stale default builder 16.6ms.
+        core.onStillCaptureResult(
+            shotId = 77L,
+            input = HardwareDriftInput(
+                openCameraId = "2",
+                physicalCameraId = "2",
+                aeMode = 1,
+                reqIso = 100,
+                actIso = 576,
+                reqShutterNs = 16_666_667L,
+                actShutterNs = 40_000_000L,
+                minShutterFloorNs = 16_666_666L,
+                isApertureAuto = true,
+                reqAperture = 2.05f,
+                actAperture = 2.05f,
+                reqEvSteps = 0,
+                actEvSteps = 0,
+                isAutoFocus = true,
+                reqFocusDist = 0f,
+                actFocusDist = 2.0f,
+                reqZoom = 1.0f,
+                actZoom = 1.0f,
+                focalLengthMm = 1.82f,
+                afState = 4,
+                aeState = 2,
+                awbState = 2,
+                flashState = 2,
+            ),
+        )
+        val records = parseNdjsonRecords(core.formatExportSection())
+        val codes = records.filter { it["type"].asString == "anomaly" }.map { it["code"].asString }
+        assertFalse("Auto AE must not emit SHUTTER_DRIFT", "SHUTTER_DRIFT" in codes)
+        assertTrue("Shutter floor breach should still be flagged", "SHUTTER_FLOOR_BREACH" in codes)
+    }
+
+    @Test
+    fun healthy30fpsPreviewDoesNotFalseAlarmViewfinderJankButSevere30fpsStutterDoes() {
+        var nowMs = 1_000L
+        val core = FlightRecorderCore(elapsedMsClock = { nowMs }, perfWindowIntervalMs = 5_000L)
+        var glNs = 1_000_000_000L
+        var halNs = 1_000_000_000L
+
+        // Window 1: Healthy 30fps Z70U preview (mostly 33.3ms with mild 42ms p95 jitter & 1 52ms frame)
+        for (i in 0 until 150) {
+            val stepMs = when {
+                i == 75 -> 52L
+                i % 15 == 0 -> 42L
+                else -> 33L
+            }
+            glNs += stepMs * 1_000_000L
+            halNs += 33_333_333L
+            nowMs += stepMs
+            core.recordGlFrame(glNs, drawDurationNs = 500_000L)
+            core.recordCamHalFrame(halNs, cameraId = "2")
+        }
+        val healthyWin = core.flushPerfWindow(SystemVitalsSnapshot(thermalStatus = 0))
+        assertNotNull(healthyWin)
+        assertEquals(0, parseNdjsonRecords(core.formatExportSection()).count {
+            it["type"].asString == "anomaly" && it["code"].asString == "VIEWFINDER_JANK"
+        })
+
+        // Window 2: Genuine stutter on 30fps stream (p95 > 50ms & 8 frames > 50ms)
+        for (i in 0 until 100) {
+            val stepMs = if (i % 12 == 0) 62L else 33L
+            glNs += stepMs * 1_000_000L
+            halNs += 33_333_333L
+            nowMs += stepMs
+            core.recordGlFrame(glNs, drawDurationNs = 500_000L)
+            core.recordCamHalFrame(halNs, cameraId = "2")
+        }
+        core.flushPerfWindow(SystemVitalsSnapshot(thermalStatus = 0))
+        assertTrue(
+            "Severe 30fps stutter must still emit VIEWFINDER_JANK",
+            parseNdjsonRecords(core.formatExportSection()).any {
+                it["type"].asString == "anomaly" && it["code"].asString == "VIEWFINDER_JANK"
+            },
+        )
+    }
 }
