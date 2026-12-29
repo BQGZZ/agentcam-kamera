@@ -174,6 +174,8 @@ internal object FlightRecorderModels {
         val javaHeapBeforeMb: Float?,
         val javaHeapAfterMb: Float?,
         val hardwareDrift: HardwareDriftAudit?,
+        /** Non-null when a watchdog timeout fired for this shot before its recorded outcome was merged. */
+        val timedOutStage: String? = null,
     )
 
     data class PerfWindowRecord(
